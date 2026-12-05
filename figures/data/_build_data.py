@@ -1,16 +1,5 @@
 #!/usr/bin/env python3
-"""Derive the committed figure inputs from the authors' workspace.
-
-NOT run by readers: the source paths exist only on the authors' machine. It is
-committed so the derivation of every file in this directory is on the record.
-Each output carries only the columns its figure actually reads.
-
-The workspace root is read from MIMIQ_FIGURE_WORKSPACE rather than written in
-here, so this file names no absolute path outside the repository. Unset -- the
-normal case -- every source path below is relative and absent, and the script
-says so and stops instead of failing on a path a reader cannot have. The three
-outputs it would write are already committed next to it, so nothing is lost.
-"""
+"""derives the committed figure input files from the workspace named by MIMIQ_FIGURE_WORKSPACE, and is not run by readers of the repository."""
 import csv
 import hashlib
 import json
@@ -42,8 +31,6 @@ def motif():
 
 
 def bench():
-    # Published deposit column names (mimiq-data/results/benchmark/per_study_auc.csv),
-    # which are the names an outside reader will have seen.
     rename = {"pubmed_id": "pubmed_id", "n": "n",
               "cnn9 (ours)": "presentation_model",
               "MixMHC2pred (5)": "mixmhc2pred_5allele",

@@ -1,1 +1,1 @@
-"""MIMIQ allotype subpackage. See mimiq/__init__.py for the overview."""
+"""the allotype subpackage: GrooveQ, the published cutoffs and the Figure 3D floors."""

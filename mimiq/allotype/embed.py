@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""ESM-2 650M embeddings for both branches of the allotype model.
-
-Peptides: per-residue states, capped at 25, stored fp16, one row per distinct
-peptide. Grooves: the 34-residue pseudosequence, mean-pooled.
-
-"""
+"""writes ESM-2 650M embeddings for both allotype branches: per-residue peptide states and the mean-pooled 34-residue groove pseudosequences."""
 import json
 import os
 import sys
@@ -66,21 +61,19 @@ def main():
     assert (L > 0).all(), "a peptide embedded to zero length"
     E.flush()
     _shape, _nb = E.shape, E.nbytes
-    del E                      # close the memmap so the file on disk is final before md5
+    del E
     np.save(f"{DATA}/lengths.npy", L)
-    # mtime=0 so the md5 is a function of the content, not of when it was written.
     pd.DataFrame({"peptide": peps, "row": np.arange(len(peps))}).to_csv(
         f"{DATA}/peptide_index.csv.gz", index=False,
         compression={"method": "gzip", "mtime": 0})
     log(f"peptide embeddings: {_shape} fp16, {_nb / 1e9:.2f} GB")
 
-    # groove branch
     def embed34(seqs):
         out = np.zeros((len(seqs), 34, EMB_DIM), np.float32)
         for i in range(0, len(seqs), 8):
             b = seqs[i:i + 8]
             enc = tok([" ".join(s) for s in b], return_tensors="pt", padding=True)
-            assert enc["input_ids"].shape[1] == 36, enc["input_ids"].shape  # cls+34+eos
+            assert enc["input_ids"].shape[1] == 36, enc["input_ids"].shape
             with torch.no_grad():
                 h = esm(input_ids=enc["input_ids"].to(dev),
                         attention_mask=enc["attention_mask"].to(dev)).last_hidden_state

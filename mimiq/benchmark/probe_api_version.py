@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Find which NetMHCIIpan version an unversioned IEDB method serves.
-"""
+"""reports which NetMHCIIpan version an unversioned IEDB method currently serves and writes netmhc43_out/api_version_probe.csv."""
 import json, sys, time, urllib.parse, urllib.request
 import pandas as pd
 

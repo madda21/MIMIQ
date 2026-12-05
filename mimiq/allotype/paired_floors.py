@@ -1,75 +1,5 @@
 #!/usr/bin/env python3
-"""Score the allotype-resolved model against the composition and length floors.
-
-Produces: Figure 3D -- the paired within-peptide DQ2.5-vs-DQ8 AUC of the
-    allotype-resolved model against the composition-only and length-only
-    floors, each with a cluster-bootstrap 95% CI over 9-mer-core families;
-    the log-ratio (ILR) sensitivity analysis reported alongside it; the
-    fold-assignment lottery quoted for the composition floor; and the Kish
-    effective family count.
-Inputs:  reference/eval_paired_scores.csv   the paired evaluation frame,
-                                            553 held-out peptides with family ids
-Outputs: $MIMIQ_RESULTS (default <repo>/results/)
-             paired_floors.json             AUCs, CIs, margins, permutation p,
-                                            the ILR sensitivity and the lottery
-Run:     mimiq paired-floors
-Side effects: writes one file into $MIMIQ_RESULTS and creates that directory if
-absent. No network, no model loading, no retraining: the model's ensemble
-scores are read from the input frame as they stand.
-
-WHY THE FOLD ASSIGNMENT IS IMPLEMENTED HERE AND NOT IMPORTED
-------------------------------------------------------------
-The composition floor is an out-of-fold quantity, so its value depends on which
-families land in which fold. This file previously called
-`sklearn.model_selection.GroupKFold`, whose shuffle=False algorithm deals
-families largest-first into the lightest fold so far. 287 of the 293 families
-share a size with at least one other family (247 are singletons), so almost the
-whole ordering is ties, and the tie order comes from an `argsort` whose sort
-kind sklearn changed between releases:
-
-    scikit-learn 1.6.1   np.argsort(n_samples_per_group)[::-1]
-    scikit-learn 1.9.0   np.argsort(n_samples_per_group, kind="stable")[::-1]
-
-That single word moves this floor from 0.6267338803 to 0.5765543145 with no
-other change anywhere. The algorithm is reproduced below with the sort kind
-named explicitly, so the fold assignment is a property of this repository
-rather than of whichever scikit-learn a reader happens to install. Verified
-identical to ten decimal places under scikit-learn 1.6.1 and 1.9.0 and under
-numpy 2.5.1 and 2.5.5.
-
-THIS TIE-BREAK IS ONE OF MANY EQUALLY VALID ASSIGNMENTS
--------------------------------------------------------
-Nothing makes the quicksort order correct. It is the order that happened to run,
-and every other order that deals families largest-first is just as defensible.
-`fold_lottery()` measures that freedom directly: 200 assignments drawn by
-breaking the size ties at random give the composition floor a mean of 0.5863,
-sd 0.0281 and a range of [0.5156, 0.6593]. The published 0.6267338803 is a
-+1.44 sd draw from that distribution. Read the floor as a point from a spread
-that wide, not as a constant; the manuscript reports the spread for this reason.
-`FOLD_MD5` pins the assignment so that a future numpy whose introsort differs
-fails loudly here instead of quietly changing the published number.
-
-Three subsets are reported. ALL553 is the figure's. 463 drops the 90 synthetic
-single-substitution variants of family 197 and keeps the parent; 462 drops all
-91 members. The two floors are REFITTED per subset, which is required -- the
-composition floor is out-of-fold within the subset, so it cannot be carried
-over from a different row set.
-
-The machinery is reproduced from the benchmark code rather than imported, so
-this file is self-contained:
-  NBOOT = 2000                              bench_v8.py:34
-  cluster_boot_ci                           bench_v8.py:66-80  (rng.integers, as there)
-  cluster_paired                            bench_v8.py:83-104
-  comp_oof                                  bench_v8.py:155-179
-  comp_features / AAs                       allotype_similarity_baselines.py:379-384, :93
-  the paired scores d and the length floor  bench_v8.py:304 and :311
-
-The cluster PERMUTATION is not in bench_v8.py; it is added here as a
-family-level sign-flip: for each family independently, swap the two score
-vectors for all of its members with probability 1/2, then recompute the AUC
-difference. Two-sided p is the share of permutations with
-|delta| >= |delta_observed|.
-"""
+"""scores the allotype-resolved model against the composition and length floors and writes paired_floors.json, which is Figure 3D."""
 import collections
 import hashlib
 import json
@@ -83,18 +13,16 @@ from sklearn.metrics import roc_auc_score
 
 from ..paths import REFERENCE, RESULTS
 
-NBOOT = 2000          # bench_v8.py:34
+NBOOT = 2000
 NPERM = 10000
-NLOTTERY = 200        # fold assignments drawn in fold_lottery()
+NLOTTERY = 200
 NSPLITS = 5
 SEED = 0
 PARENT = "EKKYFAATQFEPLAA"
 FAM197 = 197
-AAs = list("ACDEFGHIKLMNPQRSTVWY")        # allotype_similarity_baselines.py:93
-ILR_PSEUDO = 0.5     # counts added before the log, so an absent residue is finite
+AAs = list("ACDEFGHIKLMNPQRSTVWY")
+ILR_PSEUDO = 0.5
 
-#: md5 of the published fold vector per subset. See the module docstring: these
-#: pin an arbitrary-but-recorded tie-break, they do not certify it is correct.
 FOLD_MD5 = {
     "ALL553": "510c64f27d0433915d6fca61f52628b2",
     "463 (minus the 90 variants, parent kept)": "b88c8e6da5314a9fd7b220f4dc08795f",
@@ -102,7 +30,7 @@ FOLD_MD5 = {
 }
 
 
-def comp_features(df):                     # allotype_similarity_baselines.py:379-384
+def comp_features(df):
     X = df.copy()
     X["plen"] = X.peptide.str.len()
     for x in AAs:
@@ -111,7 +39,6 @@ def comp_features(df):                     # allotype_similarity_baselines.py:37
 
 
 def _helmert(d):
-    """Orthonormal basis of the sum-zero subspace of R^d, shape (d-1, d)."""
     H = np.zeros((d - 1, d))
     for i in range(1, d):
         H[i - 1, :i] = 1.0 / i
@@ -121,18 +48,6 @@ def _helmert(d):
 
 
 def ilr(F, plen, pseudo=ILR_PSEUDO):
-    """Isometric log-ratio coordinates of the 20 amino-acid fractions.
-
-    The 20 fractions sum to 1 by construction, so they are perfectly collinear
-    with an intercept: the design matrix is rank 20 of 21 and its condition
-    number is 1.7e16. A centred log-ratio does not fix this -- its rows sum to
-    zero, leaving rank 19 of 20. The ILR maps the composition onto 19
-    orthonormal coordinates that are exactly identified (condition number 8.05),
-    chooses no reference residue, and so carries no arbitrary decision.
-
-    This is the SENSITIVITY analysis, not the primary result. The manuscript
-    reports the published composition floor as primary and this alongside it.
-    """
     C = F * plen[:, None] + pseudo
     C = C / C.sum(axis=1, keepdims=True)
     L = np.log(C)
@@ -140,22 +55,12 @@ def ilr(F, plen, pseudo=ILR_PSEUDO):
 
 
 def aa_fractions(peps):
-    """The 20 amino-acid fractions and the peptide lengths, as a float matrix."""
     plen = np.array([float(len(p)) for p in peps])
     F = np.column_stack([[p.count(a) for p in peps] for a in AAs]).astype(float)
     return F / plen[:, None], plen
 
 
 def greedy_group_folds(groups, n_splits, order):
-    """GroupKFold's shuffle=False algorithm: deal families largest-first.
-
-    `order` is the family visiting order -- indices into np.unique(groups).
-    Each family in turn goes to whichever fold currently holds the fewest
-    peptides, so no family is ever split across folds. Reproduced from
-    sklearn.model_selection.GroupKFold._iter_test_indices; the only thing that
-    differs between sklearn versions is how `order` breaks size ties, which is
-    why `order` is a parameter here rather than computed inside.
-    """
     uniq, gidx = np.unique(groups, return_inverse=True)
     per_group = np.bincount(gidx)
     per_fold = np.zeros(n_splits)
@@ -168,19 +73,11 @@ def greedy_group_folds(groups, n_splits, order):
 
 
 def published_fold_order(groups):
-    """The visiting order that produced the published floor.
-
-    `kind="quicksort"` is named explicitly because it is load-bearing: it is
-    what scikit-learn 1.6.1 used by default, and it is the arbitrary tie order
-    the published run drew. Do not "modernise" this to kind="stable" -- that is
-    a different, equally valid draw, and it moves the floor by -0.05.
-    """
     uniq, gidx = np.unique(groups, return_inverse=True)
     return np.argsort(np.bincount(gidx), kind="quicksort")[::-1]
 
 
 def fold_vector(groups, subset=None, n_splits=NSPLITS):
-    """The published fold assignment, checked against its recorded fingerprint."""
     folds = greedy_group_folds(groups, n_splits, published_fold_order(groups))
     straddle = [u for u in np.unique(groups) if len(set(folds[groups == u])) > 1]
     assert not straddle, f"{len(straddle)} families straddle a fold"
@@ -195,7 +92,6 @@ def fold_vector(groups, subset=None, n_splits=NSPLITS):
 
 
 def oof_scores(M, y, folds, fit_intercept=True, n_splits=NSPLITS):
-    """Out-of-fold positive-class probability, one logistic fit per fold."""
     oof = np.full(len(y), np.nan)
     for k in range(n_splits):
         tr, te = np.flatnonzero(folds != k), np.flatnonzero(folds == k)
@@ -207,20 +103,12 @@ def oof_scores(M, y, folds, fit_intercept=True, n_splits=NSPLITS):
 
 
 def cond(M, intercept=True):
-    """Condition number of the design matrix, with or without an intercept."""
     D = np.c_[np.ones(len(M)), M] if intercept else M
     s = np.linalg.svd(D, compute_uv=False)
     return float(s[0] / s[-1])
 
 
 def fold_lottery(M, y, groups, n_draws=NLOTTERY, n_splits=NSPLITS, fit_intercept=True):
-    """The spread of the floor over tie-breaks an unstable sort could produce.
-
-    Families are still dealt largest-first -- that part of the algorithm is not
-    in question. What varies is the order among families of EQUAL size, which is
-    exactly the freedom `argsort` leaves undefined. Each draw is therefore a
-    fold assignment the published code could legitimately have produced.
-    """
     uniq, gidx = np.unique(groups, return_inverse=True)
     per_group = np.bincount(gidx)
     vals = np.empty(n_draws)
@@ -235,7 +123,6 @@ def fold_lottery(M, y, groups, n_draws=NLOTTERY, n_splits=NSPLITS, fit_intercept
 
 
 def cluster_boot_ci(y, s, groups, metric=roc_auc_score, nboot=NBOOT, seed=SEED):
-    """bench_v8.py:66-80, verbatim in behaviour including rng.integers."""
     y, s = np.asarray(y, int), np.asarray(s, float)
     g = np.asarray(groups)
     uniq = np.unique(g)
@@ -253,7 +140,6 @@ def cluster_boot_ci(y, s, groups, metric=roc_auc_score, nboot=NBOOT, seed=SEED):
 
 
 def cluster_paired(s1, s2, y, groups, metric=roc_auc_score, nboot=NBOOT, seed=SEED):
-    """bench_v8.py:83-104, verbatim in behaviour."""
     y = np.asarray(y, int)
     s1, s2 = np.asarray(s1, float), np.asarray(s2, float)
     g = np.asarray(groups)
@@ -277,7 +163,6 @@ def cluster_paired(s1, s2, y, groups, metric=roc_auc_score, nboot=NBOOT, seed=SE
 
 
 def cluster_perm(s1, s2, y, groups, metric=roc_auc_score, nperm=NPERM, seed=SEED):
-    """Family-level sign-flip permutation on the metric difference."""
     y = np.asarray(y, int)
     s1, s2 = np.asarray(s1, float), np.asarray(s2, float)
     g = np.asarray(groups)
@@ -300,8 +185,6 @@ def cluster_perm(s1, s2, y, groups, metric=roc_auc_score, nperm=NPERM, seed=SEED
 
 
 def kish(sizes):
-    """Kish effective sample size: how many independent families 553 peptides
-    are worth once one family contributes 91 of them."""
     s = np.asarray(list(sizes), float)
     return float(s.sum() ** 2 / (s ** 2).sum())
 
@@ -326,13 +209,13 @@ def main():
         y = S.y_dq8_only.values.astype(int)
         g = S.family.values
         peps = list(S.peptide)
-        model = S.d_A_groove.values.astype(float)            # bench_v8.py:304
+        model = S.d_A_groove.values.astype(float)
         F, plen = aa_fractions(peps)
         folds, fold_md5 = fold_vector(g, subset=name)
-        comp = oof_scores(F, y, folds)                       # bench_v8.py:310
+        comp = oof_scores(F, y, folds)
         ILR = ilr(F, plen)
         comp_ilr = oof_scores(ILR, y, folds)
-        length = plen.copy()                                 # bench_v8.py:311
+        length = plen.copy()
         sz = collections.Counter(g)
         r = {"n": int(m.sum()), "families": len(sz), "largest_family": max(sz.values()),
              "kish_n_eff": kish(sz.values()),

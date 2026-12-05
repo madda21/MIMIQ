@@ -1,30 +1,5 @@
 #!/usr/bin/env python3
-"""Combine the per-seed held-out allotype scores into one mean-logit ensemble.
-
-Produces: the held-out ensemble that `allotype_cutoffs.py` reads to set the
-    published cutoffs, and that `paired_floors.py`'s evaluation frame derives
-    from. Not itself a figure or table in the paper.
-
-A READER CANNOT RUN THIS, AND DOES NOT NEED TO. Its inputs are the three
-per-seed held-out score files in the authors' workspace, which are not in the
-repository, so it exits 69 from a clone. Its output IS in the repository, as
-reference/heldout_ensemble_A_groove.csv.gz, and that file is what
-`mimiq allotype-cutoffs` reads. This module is here for the same reason the
-training code is: it is how a shipped file was made, and a reader checking
-provenance needs to see it even though the pipeline never asks them to run it.
-Inputs:  $MIMIQ_ALLOTYPE_ROOT/analysis/allotype_v8/results/
-             heldout_A_groove_s{20261006,20261007,20261008}.csv.gz
-Outputs: $MIMIQ_ALLOTYPE_ROOT/analysis/allotype_v8/results/
-             heldout_ensemble_A_groove.csv.gz
-Run:     mimiq heldout-ensemble
-
-Side effects: none beyond the output file. Exits 69 if the paper's workspace is
-absent, which is the normal case outside the authors' machine.
-
-The ensemble rule is the MEAN LOGIT across the three seeds, applied to the
-peptides every seed scored. A peptide missing from any seed is dropped rather
-than averaged over fewer seeds, so every row is a three-seed mean.
-"""
+"""combines the per-seed held-out allotype scores into one mean-logit ensemble, heldout_ensemble_A_groove.csv.gz, and exits 69 from a clone because it reads the published workspace."""
 import os
 import sys
 
@@ -38,10 +13,6 @@ TAG = "A_groove"
 
 
 def build(tag=TAG, seeds=SEEDS):
-    """Mean-logit ensemble over `seeds`; returns the frame and the per-seed row counts.
-
-    Peptides not scored by every seed are dropped, not averaged over fewer.
-    """
     frames, per_seed = [], {}
     for sd in seeds:
         f = f"{RESULTS}/heldout_{tag}_s{sd}.csv.gz"

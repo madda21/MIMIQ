@@ -1,19 +1,15 @@
-"""Where MIMIQ loads ESM-2, with the revision pinned.
-"""
+"""the one place MIMIQ loads ESM-2, at a pinned revision whose five files it verifies by digest."""
 import hashlib
 import os
 
 REPO_ID = "facebook/esm2_t33_650M_UR50D"
 REVISION = "08e4846e537177426273712802403f7ba8261b6c"
 
-#: Embedding width and the residue-window length the models were trained on.
 EMB_DIM = 1280
 EMB_MAXLEN = 25
 
-#: Default location of the verified local snapshot, overridable by env var.
 ENV_DIR = "MIMIQ_ESM2_DIR"
 
-#: The five files a usable snapshot must contain, with their digests.
 FILES = {
     "model.safetensors": (
         2609506392,
@@ -42,7 +38,6 @@ FILES = {
     ),
 }
 
-#: Total download size, for scripts/download_esm2.sh to print before starting.
 TOTAL_BYTES = sum(v[0] for v in FILES.values())
 
 
@@ -55,14 +50,11 @@ def _digest(path, algo):
 
 
 def snapshot_dir(local_dir=None):
-    """Resolve the snapshot directory, or return None if none is configured."""
     d = local_dir or os.environ.get(ENV_DIR)
     return os.path.abspath(d) if d else None
 
 
 def verify(local_dir=None, algo="md5"):
-    """Check every file in the snapshot. Returns the directory it verified.
-    """
     d = snapshot_dir(local_dir)
     if d is None:
         raise FileNotFoundError(
@@ -92,8 +84,6 @@ def verify(local_dir=None, algo="md5"):
 
 
 def load(device="cpu", local_dir=None, verify_digests=True, algo="md5"):
-    """Return (tokenizer, model) for the pinned revision, in eval mode.
-    """
     from transformers import AutoModel, AutoTokenizer
 
     d = snapshot_dir(local_dir)
@@ -105,13 +95,12 @@ def load(device="cpu", local_dir=None, verify_digests=True, algo="md5"):
         src, kwargs = REPO_ID, {"revision": REVISION}
     tok = AutoTokenizer.from_pretrained(src, **kwargs)
     esm = AutoModel.from_pretrained(src, **kwargs).to(device).eval()
-    for p in esm.parameters():          # frozen in every MIMIQ model
+    for p in esm.parameters():
         p.requires_grad_(False)
     return tok, esm
 
 
 def provenance():
-    """One-line source description, for writing into output headers and logs."""
     d = snapshot_dir()
     where = d if d else f"hub:{REPO_ID}"
     return f"esm2={REPO_ID}@{REVISION} from={where}"

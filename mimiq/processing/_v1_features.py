@@ -1,31 +1,5 @@
 #!/usr/bin/env python3
-r"""The first-generation k-mer prefilter, kept so the improvement the deployed
-featuriser gives can be measured against it.
-
-Usage:
-    python -m mimiq.processing._v1_features DATASET_CSV OUTDIR [options]
-
-    --dq-sample N   DQ ligands sampled for the recall table (default 20000)
-    --seed N        RNG seed (default 42)
-
-Example:
-    python -m mimiq.processing._v1_features \
-        prefilter_out/prefilter_dataset.csv v1_out/
-
-DATASET_CSV is build-processing-dataset's prefilter_dataset.csv and needs
-peptide, label and split. The DQ ligand set is read from the data directory.
-
-Writes into OUTDIR:
-    prefilter_model.pkl   the selected model, its k-mer index, and the
-                          held-out ROC-AUC and PR-AUC recorded alongside
-    recall_by_locus.csv   top 1/5/10/25/50% recall for the held-out DR/DP
-                          ligands and for DQ ligands the model never saw
-
-Two feature sets are fitted, 2-mer and 2-mer+3-mer, and the wider one is kept
-only if it gains more than 0.005 AUC. mimiq/processing/train.py holds the
-deployed featuriser; this module is not a pipeline stage and has no mimiq
-subcommand.
-"""
+"""the first-generation k-mer prefilter, kept so the gain of the deployed featuriser can be measured against it, writing its own prefilter_model.pkl and recall_by_locus.csv into its output directory."""
 
 import argparse
 import os
@@ -57,7 +31,6 @@ def build_index(ks):
 
 
 def featurize(seqs, idx, ks):
-    """CSR matrix of length-normalised k-mer counts."""
     indptr, indices, data = [0], [], []
     for s in seqs:
         counts = {}
@@ -77,11 +50,16 @@ def featurize(seqs, idx, ks):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("dataset_csv")
-    ap.add_argument("outdir")
-    ap.add_argument("--seed", type=int, default=42)
-    ap.add_argument("--dq-sample", type=int, default=20000)
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("dataset_csv",
+                    help="build-processing-dataset's prefilter_dataset.csv; needs peptide, label "
+                         "and split")
+    ap.add_argument("outdir",
+                    help="receives prefilter_model.pkl and recall_by_locus.csv")
+    ap.add_argument("--seed", type=int, default=42,
+                    help="RNG seed (default 42)")
+    ap.add_argument("--dq-sample", type=int, default=20000,
+                    help="DQ ligands sampled for the recall table (default 20000)")
     args = ap.parse_args()
 
     os.makedirs(args.outdir, exist_ok=True)
@@ -125,7 +103,6 @@ def main():
         }, fh)
     print(f"saved {args.outdir}/prefilter_model.pkl", file=sys.stderr)
 
-    # recall by locus: the deciding measurement
     dqp = pd.read_csv(f"{BASE}/positives_unique.csv")
     dqp["peptide"] = dqp.peptide.astype(str).str.upper()
     dqp = dqp[dqp.peptide.str.len().between(13, 25)]

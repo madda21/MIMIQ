@@ -1,33 +1,5 @@
 #!/usr/bin/env python3
-r"""Partition the mimicked human proteins by thymic expression and tissue breadth.
-
-Usage:
-    mimiq tolerance-thymic HITS HPA CONSENSUS OUTDIR [--thymus-min X]
-
-    --thymus-min X   nTPM at or above which a gene counts as thymus-expressed
-                     (default 1.0)
-
-Example:
-    mimiq tolerance-thymic out/hits_with_human_dq.csv proteinatlas.tsv \
-        rna_tissue_consensus.tsv out/thymic --thymus-min 1.0
-
-HITS is a CSV needing human_uniprot, dq and human_dq. HPA and CONSENSUS are
-Human Protein Atlas tab-separated downloads: HPA supplies the UniProt-to-
-Ensembl map, and CONSENSUS needs Gene, Tissue and nTPM.
-
-Writes into OUTDIR:
-    candidate_thymic_status.csv  per protein: uniprot, ensembl, thymus_nTPM,
-        max_nTPM, n_tissues_detected, thymus_expressed, ubiquitous,
-        tissue_restricted, dangerous
-    thymic_partition.csv         per set: set, n, pct_thymus_expressed,
-        pct_ubiquitous, pct_tissue_restricted, pct_DANGEROUS, n_DANGEROUS
-
-Three sets are compared: the both-presentable candidates, all mimicry hits,
-and the whole proteome. The ubiquitous and tissue-restricted cuts are
-fractions of the tissue count measured in CONSENSUS, not fixed numbers, so
-re-pinning the atlas moves them. A protein absent from the atlas is dropped
-rather than counted as not detected.
-"""
+"""partitions the mimicked human proteins by thymic expression and tissue breadth, writing candidate_thymic_status.csv and thymic_partition.csv."""
 import argparse, os, sys
 import numpy as np, pandas as pd
 from scipy.stats import fisher_exact
@@ -36,10 +8,16 @@ DQ = 20.0
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("hits"); ap.add_argument("hpa"); ap.add_argument("consensus")
-    ap.add_argument("outdir"); ap.add_argument("--thymus-min", type=float, default=1.0)
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("hits",
+                    help="a CSV needing human_uniprot, dq and human_dq"); ap.add_argument("hpa",
+                                             help="a Human Protein Atlas tab-separated download, "
+                                                  "supplying the UniProt-to-Ensembl map"); ap.add_argument("consensus",
+            help="a Human Protein Atlas tab-separated download, needing Gene, Tissue and nTPM")
+    ap.add_argument("outdir",
+                    help="receives candidate_thymic_status.csv and thymic_partition.csv"); ap.add_argument("--thymus-min", type=float, default=1.0,
+                                               help="nTPM at or above which a gene counts as "
+                                                    "thymus-expressed (default 1.0)")
     args = ap.parse_args()
     os.makedirs(args.outdir, exist_ok=True)
 

@@ -1,33 +1,5 @@
 #!/usr/bin/env python3
-r"""Stage 8 of the screen: chance-control the both-sides-presentable candidates
-and test pathway enrichment. Needs the presentation checkpoints and ESM-2.
-
-Usage:
-    mimiq null CANDIDATES_CSV HUMAN_FASTA HITS_CSV SEED_MODEL_DIR OUTDIR
-               [options]
-
-    --max-run N     homopolymer-run filter on the shuffled peptide (default 3)
-    --threshold X   mean-logit gate applied to both sides (default 20.0)
-    --seed N        RNG seed for the shuffle (default 7)
-
-Example:
-    mimiq null out/windows.csv demo_human.fasta out/hits_with_human_dq.csv \
-        models/presentation out/null --threshold 20
-
-CANDIDATES_CSV needs a peptide column and nothing else. HITS_CSV is the
-observed arm: peptide, dq, human_dq, human_window. HUMAN_FASTA must be the
-proteome the hits were matched against.
-
-Writes into OUTDIR:
-    null_hits_scored.csv    the shuffled matches with dq and human_dq
-    null_comparison.csv     unit, tier, observed, null, ratio,
-                            chance_controlled
-    pathway_enrichment.csv  the matched proteins' GO and keyword terms
-
-A peptide contributes one row per register, so match counts are not peptide
-counts, and null_comparison.csv reports both units at every tier. If HITS_CSV
-was already gated on dq, the both-sides tier gets no ratio.
-"""
+"""chance-controls the both-sides-presentable candidates and tests pathway enrichment, writing null_comparison.csv and the pathway_enrichment.csv deposited at Zenodo."""
 
 import argparse
 import collections
@@ -99,15 +71,25 @@ def score_peptides(peps, models, tok, esm, dev, bs=256):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("candidates_csv")
-    ap.add_argument("human_fasta")
-    ap.add_argument("hits_csv")
-    ap.add_argument("seed_model_dir")
-    ap.add_argument("outdir")
-    ap.add_argument("--max-run", type=int, default=3)
-    ap.add_argument("--threshold", type=float, default=20.0)
-    ap.add_argument("--seed", type=int, default=7)
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("candidates_csv",
+                    help="needs a peptide column and nothing else")
+    ap.add_argument("human_fasta",
+                    help="must be the proteome the hits were matched against")
+    ap.add_argument("hits_csv",
+                    help="the observed arm: peptide, dq, human_dq, human_window")
+    ap.add_argument("seed_model_dir",
+                    help="scanned for model_cnn9_seed*.pt; each checkpoint supplies its own "
+                         "scaler")
+    ap.add_argument("outdir",
+                    help="receives null_hits_scored.csv, null_comparison.csv and "
+                         "pathway_enrichment.csv")
+    ap.add_argument("--max-run", type=int, default=3,
+                    help="homopolymer-run filter on the shuffled peptide (default 3)")
+    ap.add_argument("--threshold", type=float, default=20.0,
+                    help="mean-logit gate applied to both sides (default 20.0)")
+    ap.add_argument("--seed", type=int, default=7,
+                    help="RNG seed for the shuffle (default 7)")
     args = ap.parse_args()
     os.makedirs(args.outdir, exist_ok=True)
     dev = "cuda" if torch.cuda.is_available() else "cpu"
@@ -130,14 +112,12 @@ def main():
     print("shuffling and matching (null)...", file=sys.stderr)
     t0 = time.time()
     nrows = []
-    npep = 0                                   # shuffled peptides with >= 1 match
+    npep = 0
     for n, p in enumerate(peps):
         sh = "".join(rng.permutation(list(p)))
         pep_run = maxrun(sh)
         pep_ent = shannon(sh)
         got = 0
-        # No break: one row per matching register, as in the observed arm. Stopping
-        # at the first would count peptides here and matches there.
         for k in range(len(sh) - CORE + 1):
             c = sh[k:k + CORE]
             hit = idx.get(c)
@@ -155,13 +135,10 @@ def main():
                                      "entropy", "max_run", "core_entropy",
                                      "core_max_run"])
     print(f"  null raw hits: {npep:,} peptides / {len(N):,} matches", file=sys.stderr)
-    # max_run is already a column from the scan; it is NOT recomputed here.
     N = N[N.max_run <= args.max_run].reset_index(drop=True)
     print(f"  after run filter (<= {args.max_run}): "
           f"{N.peptide.nunique():,} peptides / {len(N):,} matches", file=sys.stderr)
 
-    # Same window rule as the observed arm. The null must run the identical
-    # pipeline, or it compares a one-step count against a two-step one.
     keep = []
     for r in N.itertuples():
         s = seqs.get(r.human_uniprot)
@@ -169,9 +146,6 @@ def main():
         st = max(0, min(p0 - 3, len(s) - PEP_LEN))
         w = s[st:st + PEP_LEN]
         if len(w) == PEP_LEN and set(w) <= VALID:
-            # human_pos is kept, and the window's own start recorded alongside it:
-            # the register-run measurement needs the match coordinate, which the
-            # window alone does not give.
             keep.append((r.peptide, r.bact_core, r.human_uniprot, w, int(r.human_pos),
                          st + 1, r.core_offset, r.register, r.entropy, r.max_run,
                          r.core_entropy, r.core_max_run))
@@ -186,16 +160,12 @@ def main():
     ckpts = sorted(glob.glob(os.path.join(args.seed_model_dir, "model_cnn9_seed*.pt")))
     models = []
     for c in ckpts:
-        # weights_only=False: the repo's own shipped checkpoint, not untrusted
-        # input. torch 2.6 flipped this default to True.
         ck = torch.load(c, map_location="cpu", weights_only=False)
         m = Net(ck["head"]).to(dev)
         m.load_state_dict(ck["state_dict"])
         m.eval()
         models.append((m, torch.from_numpy(ck["mu"]).to(dev),
                        torch.from_numpy(ck["sd"]).to(dev)))
-    # ESM-2 via the one pinned loader (mimiq/esm2.py): revision
-    # 08e4846e537177426273712802403f7ba8261b6c, file digests verified.
     tok, esm = esm2.load(device=dev)
 
     print("scoring null bacterial peptides...", file=sys.stderr)
@@ -209,12 +179,7 @@ def main():
     H = pd.read_csv(args.hits_csv)
     T = args.threshold
 
-    # If the input is already gated on dq, the bacterial gate drops nothing from the
-    # observed arm but ~70% of the null, which inflates the both-sides ratio by how
-    # the file was built. Detect that and report the human-side tier instead.
     prefiltered = bool(len(H)) and float(H.dq.min()) >= T
-    # Both units at every tier: a peptide contributes one row per register, so a
-    # match count is not a peptide count.
     mh = H.human_dq >= T
     mn = N.human_dq >= T
     mhb = (H.dq >= T) & (H.human_dq >= T)
@@ -273,8 +238,6 @@ def main():
     pd.DataFrame(rows).to_csv(os.path.join(args.outdir, "null_comparison.csv"),
                               index=False)
 
-    # Background is the proteins matched by ANY candidate, not the whole proteome:
-    # that holds conservation roughly fixed.
     fg = sorted(set(H[(H.dq >= T) & (H.human_dq >= T)].human_uniprot))
     bg = sorted(set(H.human_uniprot))
     print(f"\n  foreground: {len(fg):,} both-presentable human proteins "

@@ -1,27 +1,5 @@
 #!/usr/bin/env python3
-"""Pathway enrichment over the both-presentable targets, against all matched proteins.
-
-Produces: pathway_enrichment.csv -- the GO and keyword enrichment of the
-    candidate target set, before any tolerance filter. This is the file
-    published in the data deposit under results/tolerance/, although it is a
-    screen-stage product; see REPRODUCE.md.
-Inputs:  HITS_CSV   stage-7 output with columns human_uniprot, dq, human_dq
-                    (examples: hits_with_human_dq.csv)
-Outputs: OUTDIR/pathway_enrichment.csv
-         OUTDIR/uniprot_annotations_cache.json   written by the annotation fetch
-Run:     mimiq pathways-matched HITS_CSV OUTDIR [--threshold 20.0]
-
-Side effects: fetches UniProt annotations over the network unless a cache from
-an earlier run is present in OUTDIR, and writes that cache. Creates OUTDIR.
-
-The background is the proteins matched by ANY candidate, not the whole
-proteome, which holds sequence conservation roughly fixed. The foreground is
-those whose match is presentable on both sides at --threshold.
-
-Term filter: a term needs at least 5 proteins in the background and at least 3
-in the foreground. Those two cut-offs are what distinguish this file's rows
-from pathways_regions.py's, which counts over merged mimicry regions instead.
-"""
+"""tests pathway enrichment over the both-presentable targets against all matched proteins, writing a pathway_enrichment.csv of its own, not the one deposited at Zenodo."""
 import argparse
 import collections
 import os
@@ -32,16 +10,11 @@ import pandas as pd
 
 from .annotate import fetch_annotations, hypergeom_sf
 
-MIN_BG = 5          # a term needs this many background proteins
-MIN_FG = 3          # ...and this many foreground proteins
+MIN_BG = 5
+MIN_FG = 3
 
 
 def enrichment(ann, fg, bg):
-    """Hypergeometric over-representation of each term in `fg` against `bg`.
-
-    Returns a frame sorted by ascending p with a Benjamini-Hochberg `q`.
-    `fold` is (k/Nn) / (n/M): observed share over background share.
-    """
     def terms(accs):
         d = collections.defaultdict(set)
         for a in accs:
@@ -74,10 +47,11 @@ def enrichment(ann, fg, bg):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("hits_csv")
-    ap.add_argument("outdir")
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("hits_csv",
+                    help="stage-7 output with columns human_uniprot, dq and human_dq")
+    ap.add_argument("outdir",
+                    help="receives pathway_enrichment.csv and uniprot_annotations_cache.json")
     ap.add_argument("--threshold", type=float, default=20.0,
                     help="both-sides presentability gate on dq and human_dq")
     args = ap.parse_args()
@@ -89,8 +63,6 @@ def main():
             sys.exit(f"FATAL: {args.hits_csv} has no column {c!r}")
     T = args.threshold
 
-    # Background is the proteins matched by ANY candidate, not the whole
-    # proteome: that holds conservation roughly fixed.
     fg = sorted(set(H[(H.dq >= T) & (H.human_dq >= T)].human_uniprot))
     bg = sorted(set(H.human_uniprot))
     print(f"  foreground: {len(fg):,} both-presentable human proteins",

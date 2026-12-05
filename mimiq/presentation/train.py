@@ -1,33 +1,5 @@
 #!/usr/bin/env python3
-r"""Train the presentation model (Model 2) across seeds and report mean +/- SD.
-Needs a GPU in practice, and precomputed residue embeddings.
-
-Usage:
-    mimiq train-presentation DATASET_CSV RESIDUE_DIR OUTPUT_DIR [options]
-
-    --seeds N [N ...]   seeds to train (default 1 2 3 4 5)
-    --prior F           nnPU class prior (default 0.08)
-    --epochs N          maximum epochs per seed (default 60)
-    --patience N        early-stopping patience in epochs (default 15)
-    --batch-size N      peptides per step (default 256)
-    --lr F              Adam learning rate (default 0.001)
-
-Example:
-    mimiq train-presentation dataset_split.csv residue_emb/ out/ \
-        --seeds 1 2 3 4 5
-
-DATASET_CSV is mimiq split's output; peptide, label and split are read.
-RESIDUE_DIR holds the ESM-2 residue embeddings written by embed-residues.
-
-Writes into OUTPUT_DIR:
-    model_cnn9_seed<N>.pt  one per seed: state_dict, head, scaler, metrics
-    seed_results.tsv       seed, lee_liu_val, test_auc_roc, test_auc_pr,
-                           test_prec_top1pct, auc_roc_len15
-    test_scores_seeds.npz  scores, labels, length
-
-Embeddings load once and are shared across seeds, so RESIDUE_DIR must cover
-every peptide in DATASET_CSV. Each checkpoint carries its own scaler.
-"""
+"""trains the presentation model across seeds and writes one checkpoint per seed plus seed_results.tsv."""
 
 import argparse
 import json
@@ -59,16 +31,26 @@ def evaluate(model, loader, device, mu_t, sd_t):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("dataset_csv")
-    ap.add_argument("residue_dir")
-    ap.add_argument("output_dir")
-    ap.add_argument("--seeds", type=int, nargs="+", default=[1, 2, 3, 4, 5])
-    ap.add_argument("--prior", type=float, default=0.08)
-    ap.add_argument("--epochs", type=int, default=60)
-    ap.add_argument("--patience", type=int, default=15)
-    ap.add_argument("--batch-size", type=int, default=256)
-    ap.add_argument("--lr", type=float, default=1e-3)
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("dataset_csv",
+                    help="mimiq split's output; peptide, label and split are read")
+    ap.add_argument("residue_dir",
+                    help="holds the ESM-2 residue embeddings written by embed-residues")
+    ap.add_argument("output_dir",
+                    help="receives model_cnn9_seed<N>.pt, seed_results.tsv and "
+                         "test_scores_seeds.npz")
+    ap.add_argument("--seeds", type=int, nargs="+", default=[1, 2, 3, 4, 5],
+                    help="seeds to train (default 1 2 3 4 5)")
+    ap.add_argument("--prior", type=float, default=0.08,
+                    help="nnPU class prior (default 0.08)")
+    ap.add_argument("--epochs", type=int, default=60,
+                    help="maximum epochs per seed (default 60)")
+    ap.add_argument("--patience", type=int, default=15,
+                    help="early-stopping patience in epochs (default 15)")
+    ap.add_argument("--batch-size", type=int, default=256,
+                    help="peptides per step (default 256)")
+    ap.add_argument("--lr", type=float, default=1e-3,
+                    help="Adam learning rate (default 0.001)")
     args = ap.parse_args()
 
     os.makedirs(args.output_dir, exist_ok=True)
@@ -166,7 +148,6 @@ def main():
     df = pd.DataFrame(results)
     df.to_csv(os.path.join(args.output_dir, "seed_results.tsv"), sep="\t", index=False)
 
-    # seed ensemble: mean rank across seeds
     ranks = np.mean([np.argsort(np.argsort(-s)) for s in test_scores], axis=0)
     ens = -ranks
     o = np.argsort(-ens)

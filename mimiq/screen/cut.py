@@ -1,33 +1,5 @@
 #!/usr/bin/env python3
-r"""Stage 2 of the screen: keep the top-scoring tiled windows and write them out
-as peptides with their coordinates. CPU only.
-
-Usage:
-    mimiq cut FASTA SCORES_NPY OUT_CSV --index INDEX_CSV --pct P [options]
-
-    --index PATH          stage-1 protein_index.csv (required)
-    --pct P               percentile to cut at, 0-100 (required)
-    --thr X               explicit score threshold, overrides --pct
-    --workers N           worker processes, 0 for every core (default 0)
-    --chunk-proteins N    proteins per worker task (default 2000)
-    --already-scored CSV  skip peptides in this file's peptide column
-
-Example:
-    mimiq cut demo_bacterial.faa out/stage1/scores.npy out/windows.csv \
-        --index out/stage1/protein_index.csv --pct 5 \
-        --thr 0.9161748290061951 --workers 1
-
-Expects stage 1's scores.npy and protein_index.csv, plus the same FASTA and
-tiling stride stage 1 used. protein_index.csv has protein_id,n_windows,offset.
-
-Writes OUT_CSV with the header:
-    peptide,protein_id,start,prefilter_score
-
-start is 1-based. protein_id is checked against the FASTA record for record
-as the tiling is rebuilt; a mismatch aborts rather than emitting scores on
-the wrong peptides. --thr reuses a measured threshold; --pct re-estimates it
-here and will not reproduce a published cut.
-"""
+"""keeps the top-scoring tiled windows and writes them out as peptides with their coordinates."""
 
 import argparse
 import csv
@@ -70,7 +42,7 @@ def starts_for(seq):
     last = len(seq) - PEP_LEN
     if last < 0:
         return []
-    if set(seq) <= VALID:                      # the overwhelmingly common case
+    if set(seq) <= VALID:
         return list(range(0, last + 1, STEP))
     return [s for s in range(0, last + 1, STEP)
             if set(seq[s:s + PEP_LEN]) <= VALID]
@@ -98,22 +70,25 @@ def work(job):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("fasta")
-    ap.add_argument("scores_npy")
-    ap.add_argument("out_csv")
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("fasta",
+                    help="the same FASTA stage 1 used")
+    ap.add_argument("scores_npy",
+                    help="stage 1's scores.npy")
+    ap.add_argument("out_csv",
+                    help="written with the header peptide,protein_id,start,prefilter_score")
     ap.add_argument("--index", required=True,
                     help="stage-1 protein_index.csv: protein_id,n_windows,offset")
-    # Required, with no default: this stage must never guess a cut depth. A default
-    # here would let an invocation omitting both --pct and --thr silently take a
-    # different cut from the one the caller costed.
-    ap.add_argument("--pct", type=float, required=True)
+    ap.add_argument("--pct", type=float, required=True,
+                    help="percentile to cut at, 0-100 (required)")
     ap.add_argument("--thr", type=float, default=None,
                     help="explicit score threshold; overrides --pct estimation")
-    ap.add_argument("--workers", type=int, default=0)
-    ap.add_argument("--chunk-proteins", type=int, default=2000)
-    ap.add_argument("--already-scored", default="")
+    ap.add_argument("--workers", type=int, default=0,
+                    help="worker processes, 0 for every core (default 0)")
+    ap.add_argument("--chunk-proteins", type=int, default=2000,
+                    help="proteins per worker task (default 2000)")
+    ap.add_argument("--already-scored", default="",
+                    help="skip peptides in this file's peptide column")
     args = ap.parse_args()
     nw = args.workers or int(os.environ.get("SLURM_CPUS_PER_TASK", mp.cpu_count()))
 
@@ -139,12 +114,6 @@ def main():
           f"| workers {nw}", file=sys.stderr)
 
     def jobs():
-        """Walk the FASTA and protein_index.csv in lockstep.
-
-        Both were produced by the same stage-1 pass over the same file, so
-        record i of one must be record i of the other. Anything else means the
-        scores are being attached to the wrong proteins.
-        """
         fh = open(args.index, newline="")
         rd = csv.reader(fh)
         hdr = next(rd)

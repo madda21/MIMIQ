@@ -1,25 +1,15 @@
 #!/usr/bin/env python3
-"""Merge the stage-2 shards into one ranked table. CPU only.
-
-The stage-2 directory is required, with no default, so this cannot write into a
-directory the caller did not name.
-
-Peptides are held as fixed-width 15-byte values, not pandas object strings:
-226M peptides cost 3.4 GB that way against about 18 GB of pointers alone.
-Ranks are computed once over the merged set; ranking shards separately would
-give interleaved scales that look like one ranking but are not comparable.
-
-Usage:  mimiq merge <stage2_dir>
-"""
+"""merges the stage-2 shards into one ranked table, and holds the DQ_MIN threshold the candidate set is cut at."""
 import glob, os, sys, time
 import numpy as np
 import pandas as pd
 
+USAGE = "Usage:  mimiq merge <stage2_dir>"
 
 
 def main():
     if len(sys.argv) < 2:
-        sys.exit(__doc__ + "\nFATAL: the directory is a required argument, not a default.")
+        sys.exit(USAGE + "\n\nFATAL: the directory is a required argument, not a default.")
     D = sys.argv[1].rstrip("/")
     if "uhgp_full_prefilter" not in D:
         sys.exit(f"FATAL: refusing to run against {D!r}. This script writes the "
@@ -36,11 +26,6 @@ def main():
     def log(m):
         print(f"[{time.time()-t0:7.1f}s] {m}", file=sys.stderr, flush=True)
 
-    # An INCOMPLETE shard set is the dangerous case, not an empty one. Empty fails
-    # loudly; 61 of 64 would merge silently and produce a tier quietly missing ~4M
-    # peptides, with nothing in the output to show it. afterok on the array should
-    # make this unreachable -- a failed task blocks the merge -- but "should be
-    # unreachable" is how the truncated catalogue survived three months.
     EXPECT = int(os.environ.get("EXPECT_SHARDS", "64"))
     files = sorted(glob.glob(SHARD_GLOB))
     if not files:
@@ -53,7 +38,6 @@ def main():
                  f"idempotent: completed shards are skipped) before merging.")
     log(f"{len(files)} shard score files (expected {EXPECT})")
 
-    # pass 1: scores
     peps, dqs, seeds = [], [], []
     for f in files:
         n = 0
@@ -75,12 +59,6 @@ def main():
     del idx
     log(f"unique peptides: {len(P):,}")
 
-    # float64, NOT float32. Ranks run to 2.3e8 here and float32 has a ULP of 16 at
-    # that magnitude, so the accumulator cannot represent adjacent ranks as distinct:
-    # measured, 95% of the top of the range collapses into ties, versus 16% at the
-    # 9% tier's 2.1e7 rows. dq_ensemble_rank is a tiebreaker, so ties in it are the
-    # one thing it must not have. RERUN_CHECKLIST 190-192 flagged this in
-    # merge_top50.py and predicted it would be ~11x worse at full scale; it is.
     rank = np.zeros(len(P), dtype="float64")
     for j in range(S.shape[1]):
         o = np.argsort(-S[:, j], kind="stable")
@@ -99,10 +77,9 @@ def main():
     np.save(f"{D}/dq_logit_all_full5pct.npy", Q)
     del P, Q, rank, keep
 
-    order = np.argsort(Pp, kind="stable")   # sorted for searchsorted lookups
+    order = np.argsort(Pp, kind="stable")
     Pp, Qp, Rp = Pp[order], Qp[order], Rp[order]; del order
 
-    # pass 2: provenance, presentable only
     log("streaming the 586.1M-window cut for provenance...")
     parts, nrow = [], 0
     for ch in pd.read_csv(WINDOWS,

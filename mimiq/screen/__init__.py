@@ -1,1 +1,1 @@
-"""MIMIQ screen subpackage. See mimiq/__init__.py for the overview."""
+"""the screen subpackage: runs the three models in order over a proteome pair."""

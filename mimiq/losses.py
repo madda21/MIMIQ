@@ -1,23 +1,10 @@
-"""Non-negative PU (nnPU) losses and the Lee & Liu selection metric.
-
-Four things here because they are shared across models:
-
-  NNPULoss   single-source nnPU, used by the presentation model (PANQ).
-  nnpu       single-source nnPU, functional form.
-  nnpu2      two-source nnPU, used by the allotype model (GROOVEQ).
-  lee_liu    Lee & Liu (2003) epoch-selection metric, used by PANQ.
-
-NNPULoss weights by
-realised class counts inside the batch and uses sigmoid surrogates; nnpu uses
-softplus and plain means. 
-"""
+"""provides the non-negative PU losses and the Lee & Liu epoch-selection metric shared across the models."""
 import numpy as np
 import torch
 import torch.nn as nn
 
 
 class NNPULoss(nn.Module):
-    """Single-source nnPU (Kiryo et al. 2017). The presentation model's objective."""
 
     def __init__(self, prior, beta=0.0, gamma=1.0):
         super().__init__()
@@ -40,7 +27,6 @@ def prior_free_zero(t):
 
 
 def nnpu(pos_logit, unl_logit, prior, beta=0.0, gamma=1.0):
-    """Single-source nnPU (Kiryo et al. 2017), functional form."""
     sp = nn.functional.softplus
     rp_pos = sp(-pos_logit).mean() if len(pos_logit) else pos_logit.sum()
     rp_neg = sp(pos_logit).mean() if len(pos_logit) else pos_logit.sum()
@@ -69,7 +55,6 @@ def nnpu2(pos_logit, gen_logit, oth_logit, pi_g, pi_o, beta=0.0, gamma=1.0):
 
 
 def lee_liu(scores, labels, min_pred_frac=0.005):
-    """Lee & Liu (2003) r^2 / P(predict positive), computed on LOGITS."""
     best = 0.0
     pos = labels == 1
     if pos.sum() == 0:

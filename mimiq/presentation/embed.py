@@ -1,11 +1,5 @@
 #!/usr/bin/env python3
-"""Precompute ESM-2 650M per-residue embeddings for the presentation model.
-
-Writes one file per peptide batch, fp16, real residues only. Training reads these
-rather than re-embedding, which is most of its runtime.
-
-Usage:  mimiq embed-residues dataset_split.csv <residue_emb_dir>
-"""
+"""precomputes the ESM-2 650M per-residue embeddings the presentation model trains on, one fp16 file per peptide batch."""
 
 import argparse
 import os
@@ -22,13 +16,16 @@ MAX_LEN = 25
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("dataset_csv")
-    ap.add_argument("outdir")
+    ap.add_argument("dataset_csv",
+                    help="")
+    ap.add_argument("outdir",
+                    help="receives one file per peptide batch, fp16, real residues only")
     ap.add_argument("--esm-dir", default=None,
                     help="verified local ESM-2 snapshot directory (see "
                          "scripts/download_esm2.sh). Defaults to $MIMIQ_ESM2_DIR; "
                          "without either, the pinned revision is fetched from the hub.")
-    ap.add_argument("--batch-size", type=int, default=256)
+    ap.add_argument("--batch-size", type=int, default=256,
+                    help="")
     args = ap.parse_args()
 
     os.makedirs(args.outdir, exist_ok=True)
@@ -46,8 +43,6 @@ def main():
     arr = np.lib.format.open_memmap(emb_path, mode="w+",
                                     dtype=np.float16, shape=(n, MAX_LEN, 1280))
 
-    # ESM-2 via the one pinned loader (mimiq/esm2.py): revision
-    # 08e4846e537177426273712802403f7ba8261b6c, file digests verified.
     tok, esm = esm2.load(device=device, local_dir=args.esm_dir)
 
     t0 = time.time()
@@ -57,10 +52,9 @@ def main():
         with torch.no_grad():
             out = esm(input_ids=enc["input_ids"].to(device),
                       attention_mask=enc["attention_mask"].to(device))
-            hidden = out.last_hidden_state          # (B, T, 1280)
+            hidden = out.last_hidden_state
         for j, seq in enumerate(batch):
             L = len(seq)
-            # ESM-2: index 0 = CLS, 1..L = residues, L+1 = EOS. Take residues only.
             arr[i + j, :L] = hidden[j, 1:L + 1].cpu().numpy().astype(np.float16)
 
         if (i // args.batch_size) % 100 == 0 and i:

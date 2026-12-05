@@ -1,32 +1,5 @@
 #!/usr/bin/env python3
-r"""Score peptides for HLA-DQ presentation with the 5-seed ensemble (Model 2).
-Needs ESM-2 650M; uses the GPU if one is visible.
-
-Usage:
-    mimiq score-dq CANDIDATES_CSV SEED_MODEL_DIR OUTPUT_CSV [options]
-
-    --esm-dir PATH    verified local ESM-2 snapshot, else $MIMIQ_ESM2_DIR,
-                      else the pinned revision is fetched from the hub
-    --batch-size N    peptides per forward pass (default 512)
-    --limit N         score only the first N candidates (default 0, all)
-    --reuse CSV       carry over logits for peptides already scored there
-
-Example:
-    mimiq score-dq out/windows.csv models/presentation out/dq_scored.csv \
-        --batch-size 64
-
-CANDIDATES_CSV needs a peptide column; every other column is carried through
-to the output unchanged. SEED_MODEL_DIR is scanned for model_cnn9_seed*.pt,
-and each checkpoint supplies its own scaler.
-
-OUTPUT_CSV is the input's columns plus:
-    dq_rank, dq_mean_logit, dq_logit_seed1..5, dq_ensemble_rank
-
-sorted by dq_ensemble_rank. Rank on the logit columns, not on a sigmoid of
-them, which saturates at 1.0 and ties the top of the list. With --reuse the
-ranks are recomputed over the merged set, so they are not comparable with
-the ranks in the reused file.
-"""
+"""scores peptides for HLA-DQ presentation with the five-seed ensemble and writes the per-seed and mean logits to the output csv."""
 
 import argparse
 import glob
@@ -44,16 +17,24 @@ from .. import esm2
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("candidates_csv")
-    ap.add_argument("seed_model_dir")
-    ap.add_argument("output_csv")
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("candidates_csv",
+                    help="needs a peptide column; every other column is carried through to the "
+                         "output unchanged")
+    ap.add_argument("seed_model_dir",
+                    help="scanned for model_cnn9_seed*.pt; each checkpoint supplies its own "
+                         "scaler")
+    ap.add_argument("output_csv",
+                    help="the input's columns plus dq_rank, dq_mean_logit, dq_logit_seed1..5 and "
+                         "dq_ensemble_rank")
     ap.add_argument("--esm-dir", default=None,
                     help="verified local ESM-2 snapshot directory (see "
                          "scripts/download_esm2.sh). Defaults to $MIMIQ_ESM2_DIR; "
                          "without either, the pinned revision is fetched from the hub.")
-    ap.add_argument("--batch-size", type=int, default=512)
-    ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--batch-size", type=int, default=512,
+                    help="peptides per forward pass (default 512)")
+    ap.add_argument("--limit", type=int, default=0,
+                    help="score only the first N candidates (default 0, all)")
     ap.add_argument("--reuse", default="",
                     help="CSV of peptides already scored (e.g. a narrower cut). "
                          "Their logits are carried over instead of recomputed.")
@@ -65,16 +46,11 @@ def main():
     df = pd.read_csv(args.candidates_csv)
     if args.limit:
         df = df.head(args.limit)
-    # score unique sequences once; map back afterwards
     peps = df.peptide.astype(str).str.upper().unique().tolist()
     plen = len(peps[0])
     print(f"{len(df):,} candidate windows -> {len(peps):,} unique {plen}-mers",
           file=sys.stderr)
 
-    # A wider prefilter cut CONTAINS every peptide of a narrower one already
-    # scored. Scoring is deterministic -- same weights, same input, same float32
-    # path, eval mode -- so those logits are carried over rather than recomputed.
-    # At a 5% cut this skips the 2.1M peptides of the 0.5% run (~0.9 GPU-hours).
     prior = None
     if args.reuse:
         prior = pd.read_csv(args.reuse)
@@ -92,8 +68,6 @@ def main():
     ckpts = sorted(glob.glob(os.path.join(args.seed_model_dir, "model_cnn9_seed*.pt")))
     models = []
     for c in ckpts:
-        # weights_only=False: the repo's own shipped checkpoint, not untrusted
-        # input. torch 2.6 flipped this default to True.
         ck = torch.load(c, map_location="cpu", weights_only=False)
         m = Net(ck["head"]).to(dev)
         m.load_state_dict(ck["state_dict"])
@@ -102,8 +76,6 @@ def main():
                        torch.from_numpy(ck["sd"]).to(dev)))
     print(f"ensemble members: {len(models)}", file=sys.stderr)
 
-    # ESM-2 via the one pinned loader (mimiq/esm2.py): revision
-    # 08e4846e537177426273712802403f7ba8261b6c, file digests verified.
     tok, esm = esm2.load(device=dev, local_dir=args.esm_dir)
 
     logits = np.zeros((len(models), len(peps)), dtype=np.float32)
@@ -114,7 +86,7 @@ def main():
         with torch.no_grad():
             hid = esm(input_ids=enc["input_ids"].to(dev),
                       attention_mask=enc["attention_mask"].to(dev)).last_hidden_state
-            res = hid[:, 1:plen + 1, :]                 # real residues only
+            res = hid[:, 1:plen + 1, :]
             B = res.shape[0]
             pad = torch.zeros(B, MAX_LEN, res.shape[-1], device=dev, dtype=res.dtype)
             pad[:, :plen] = res
@@ -136,9 +108,6 @@ def main():
     if prior is not None:
         S = pd.concat([prior, S], ignore_index=True)
 
-    # Ranks are computed AFTER merging the reused and new scores, so they are
-    # ranks over the full candidate set. Ranking each part separately and
-    # concatenating would produce two interleaved rank scales.
     seed_cols = [c for c in S.columns if c.startswith("dq_logit_seed")]
     S["dq_ensemble_rank"] = np.mean(
         [np.argsort(np.argsort(-S[c].values)) for c in seed_cols], axis=0)
@@ -151,11 +120,6 @@ def main():
     q = np.percentile(out.dq_mean_logit, [50, 90, 99, 99.9])
     print(f"DQ logit distribution: median {q[0]:.2f} | p90 {q[1]:.2f} | "
           f"p99 {q[2]:.2f} | p99.9 {q[3]:.2f}", file=sys.stderr)
-    # Only report provenance columns the input carried. A shard file is
-    # a bare peptide list, and an unconditional column selection here raised a
-    # KeyError AFTER the results were already on disk -- costing nothing but
-    # marking eight completed GPU jobs as FAILED, which is the kind of thing
-    # that gets a good run thrown away by mistake.
     print("\ntop 10 candidates:", file=sys.stderr)
     cols = [c for c in ["dq_rank", "peptide", "protein_id", "start",
                         "prefilter_score", "dq_mean_logit"] if c in out.columns]

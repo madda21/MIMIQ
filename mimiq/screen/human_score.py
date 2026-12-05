@@ -1,32 +1,5 @@
 #!/usr/bin/env python3
-r"""Stage 7 of the screen: score the matched human window with Model 2, so the
-human side carries a presentation score too. Needs ESM-2 650M.
-
-Usage:
-    mimiq human-score HITS_CSV HUMAN_FASTA SEED_MODEL_DIR OUTPUT_CSV [options]
-
-    --max-run N      drop hits whose bacterial peptide has a homopolymer
-                     run longer than this (default 3)
-    --esm-dir PATH   verified local ESM-2 snapshot, else $MIMIQ_ESM2_DIR,
-                     else the pinned revision is fetched from the hub
-    --batch-size N   windows per forward pass (default 256)
-
-Example:
-    mimiq human-score out/match/proteome_mimicry_hits.csv demo_human.fasta \
-        models/presentation out/hits_with_human_dq.csv \
-        --max-run 3 --batch-size 64
-
-HITS_CSV is stage 6's proteome_mimicry_hits.csv: it needs peptide, dq,
-human_uniprot and human_pos. max_run and register are recomputed if absent.
-HUMAN_FASTA must be the same proteome stage 6 matched against, since
-human_pos indexes into it.
-
-OUTPUT_CSV is the input's columns plus human_window, human_start and
-human_dq, sorted by dq descending. Rows whose human window could not be
-rebuilt are dropped, so the output can be shorter than the input.
---max-run filters on homopolymer run rather than entropy, which cannot
-separate an artefactual poly-alanine match from a real alanine-rich epitope.
-"""
+"""scores the matched human window with the presentation model so the human side carries a presentation score too."""
 
 import argparse
 import glob
@@ -67,18 +40,27 @@ def read_fasta(path):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("hits_csv")
-    ap.add_argument("human_fasta")
-    ap.add_argument("seed_model_dir")
-    ap.add_argument("output_csv")
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("hits_csv",
+                    help="stage 6's proteome_mimicry_hits.csv; needs peptide, dq, human_uniprot "
+                         "and human_pos")
+    ap.add_argument("human_fasta",
+                    help="must be the same proteome stage 6 matched against, since human_pos "
+                         "indexes into it")
+    ap.add_argument("seed_model_dir",
+                    help="scanned for model_cnn9_seed*.pt; each checkpoint supplies its own "
+                         "scaler")
+    ap.add_argument("output_csv",
+                    help="the input's columns plus human_window, human_start and human_dq, "
+                         "sorted by dq descending")
     ap.add_argument("--max-run", type=int, default=3,
                     help="drop hits whose bacterial peptide has a homopolymer run > this")
     ap.add_argument("--esm-dir", default=None,
                     help="verified local ESM-2 snapshot directory (see "
                          "scripts/download_esm2.sh). Defaults to $MIMIQ_ESM2_DIR; "
                          "without either, the pinned revision is fetched from the hub.")
-    ap.add_argument("--batch-size", type=int, default=256)
+    ap.add_argument("--batch-size", type=int, default=256,
+                    help="windows per forward pass (default 256)")
     args = ap.parse_args()
     dev = "cuda" if torch.cuda.is_available() else "cpu"
 
@@ -102,8 +84,6 @@ def main():
     seqs = {a: s.upper() for a, s in read_fasta(args.human_fasta)}
     print(f"human proteins: {len(seqs):,}", file=sys.stderr)
 
-    # 15-mer window of the human protein containing the matched 9-mer core,
-    # centred on it where the protein allows
     rows = []
     for r in H.itertuples():
         s = seqs.get(r.human_uniprot)
@@ -124,16 +104,12 @@ def main():
     ckpts = sorted(glob.glob(os.path.join(args.seed_model_dir, "model_cnn9_seed*.pt")))
     models = []
     for c in ckpts:
-        # weights_only=False: the repo's own shipped checkpoint, not untrusted
-        # input. torch 2.6 flipped this default to True.
         ckp = torch.load(c, map_location="cpu", weights_only=False)
         m = Net(ckp["head"]).to(dev)
         m.load_state_dict(ckp["state_dict"])
         m.eval()
         models.append((m, torch.from_numpy(ckp["mu"]).to(dev),
                        torch.from_numpy(ckp["sd"]).to(dev)))
-    # ESM-2 via the one pinned loader (mimiq/esm2.py): revision
-    # 08e4846e537177426273712802403f7ba8261b6c, file digests verified.
     tok, esm = esm2.load(device=dev, local_dir=args.esm_dir)
 
     logits = np.zeros((len(models), len(uniq)), np.float32)

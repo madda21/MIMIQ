@@ -1,45 +1,5 @@
 #!/usr/bin/env python3
-r"""The pooling heads of the presentation model, and the ablation that chose one.
-
-THIS FILE HAS TWO JOBS, AND BOTH ARE REAL.
-  1. It is a LIBRARY. `CNN9Pool` and `Net` are imported by
-     `presentation/train.py` and `presentation/score.py`, so the architecture
-     that ships and the architecture that was ablated are the same code rather
-     than two copies that could drift apart.
-  2. It is a STAGE. Its `main()` fits every pooling head and writes
-     `pooling_ablation.tsv`, the head-comparison table reported in Methods.
-     Run it with `mimiq pooling-ablation`.
-Neither job is incidental. Do not split them: the point of the ablation is that
-it measures the code that ships, and the moment the two are separated that
-guarantee is gone.
-
-Usage:
-    python -m mimiq.presentation.model DATASET_CSV RESIDUE_DIR OUTPUT_DIR
-           [options]
-
-    --heads H [H ...]   heads to fit (default mean max attention cnn9)
-    --prior F           nnPU class prior (default 0.08)
-    --epochs N          maximum epochs per head (default 100)
-    --patience N        early-stopping patience in epochs (default 20)
-    --batch-size N      peptides per step (default 256)
-    --lr F              Adam learning rate (default 0.001)
-    --seed N            RNG seed (default 42)
-
-Example:
-    python -m mimiq.presentation.model dataset_split.csv residue_emb/ \
-        ablation_out/ --heads mean max attention cnn9
-
-DATASET_CSV is mimiq split's output; peptide, label and split are read.
-RESIDUE_DIR holds the embeddings written by embed-residues.
-
-Writes into OUTPUT_DIR:
-    model_pool_<head>.pt    one checkpoint per head
-    test_scores_<head>.npz  that head's test scores
-    pooling_ablation.tsv    the comparison table
-
-CNN9Pool is the head that ships. Net puts it under an MLP of 512/256/128 to
-one logit; the length mask keeps a short peptide from pooling over padding.
-"""
+"""provides the presentation model's pooling heads, and as a stage fits every head and writes pooling_ablation.tsv."""
 
 import argparse
 import json
@@ -58,12 +18,7 @@ MAX_LEN = 25
 DIM = 1280
 
 
-# Data
-
 class ResidueDataset(Dataset):
-    """Returns RAW float16 residues. Standardisation happens on the GPU in the
-    training loop -- doing it here would make each worker normalise a 25x1280
-    array per sample in Python and starve the GPU."""
 
     def __init__(self, X, lengths, y):
         self.X, self.lengths, self.y = X, lengths, y
@@ -82,10 +37,8 @@ def collate(batch):
 
 def make_mask(lengths, device):
     ar = torch.arange(MAX_LEN, device=device).unsqueeze(0)
-    return ar < lengths.to(device).unsqueeze(1)          # (B, MAX_LEN) bool
+    return ar < lengths.to(device).unsqueeze(1)
 
-
-# Pooling heads
 
 class MeanPool(nn.Module):
     out_dim = DIM
@@ -111,14 +64,13 @@ class AttentionPool(nn.Module):
         self.w = nn.Linear(hidden, 1, bias=False)
 
     def forward(self, h, mask):
-        e = self.w(torch.tanh(self.V(h))).squeeze(-1)      # (B, L)
+        e = self.w(torch.tanh(self.V(h))).squeeze(-1)
         e = e.masked_fill(~mask, float("-inf"))
         a = torch.softmax(e, dim=1).unsqueeze(-1)
         return (a * h).sum(1)
 
 
 class CNN9Pool(nn.Module):
-    """Conv over residues with a 9-wide kernel, then max over valid positions."""
     def __init__(self, channels=256, kernel=9):
         super().__init__()
         self.kernel = kernel
@@ -126,14 +78,13 @@ class CNN9Pool(nn.Module):
         self.out_dim = channels
 
     def forward(self, h, mask):
-        lengths = mask.sum(1)                              # (B,)
-        z = torch.relu(self.conv(h.transpose(1, 2)))       # (B, C, MAX_LEN-k+1)
+        lengths = mask.sum(1)
+        z = torch.relu(self.conv(h.transpose(1, 2)))
         n_pos = z.shape[-1]
-        # a window starting at p is valid iff p + kernel <= length
         pos = torch.arange(n_pos, device=h.device).unsqueeze(0)
         valid = (pos + self.kernel) <= lengths.unsqueeze(1)
         z = z.masked_fill(~valid.unsqueeze(1), -1e4)
-        return z.max(dim=-1).values                        # (B, C)
+        return z.max(dim=-1).values
 
 
 HEADS = {"mean": MeanPool, "max": MaxPool, "attention": AttentionPool, "cnn9": CNN9Pool}
@@ -154,8 +105,6 @@ class Net(nn.Module):
         return self.mlp(self.pool(h, mask)).squeeze(-1)
 
 
-# nnPU loss
-
 class NNPULoss(nn.Module):
     def __init__(self, prior, beta=0.0, gamma=1.0):
         super().__init__()
@@ -174,7 +123,6 @@ class NNPULoss(nn.Module):
 
 
 def lee_liu(scores, labels, min_pred_frac=0.005):
-    """Lee & Liu (2003) r^2 / P(predict positive), computed on LOGITS."""
     best = 0.0
     pos = labels == 1
     if pos.sum() == 0:
@@ -189,7 +137,6 @@ def lee_liu(scores, labels, min_pred_frac=0.005):
     return best
 
 
-
 def evaluate(model, loader, device, mu_t, sd_t):
     model.eval()
     out, ys = [], []
@@ -202,17 +149,28 @@ def evaluate(model, loader, device, mu_t, sd_t):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("dataset_csv")
-    ap.add_argument("residue_dir")
-    ap.add_argument("output_dir")
-    ap.add_argument("--prior", type=float, default=0.08)
-    ap.add_argument("--epochs", type=int, default=100)
-    ap.add_argument("--batch-size", type=int, default=256)
-    ap.add_argument("--lr", type=float, default=1e-3)
-    ap.add_argument("--patience", type=int, default=20)
-    ap.add_argument("--seed", type=int, default=42)
-    ap.add_argument("--heads", nargs="+", default=["mean", "max", "attention", "cnn9"])
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("dataset_csv",
+                    help="mimiq split's output; peptide, label and split are read")
+    ap.add_argument("residue_dir",
+                    help="holds the embeddings written by embed-residues")
+    ap.add_argument("output_dir",
+                    help="receives model_pool_<head>.pt, test_scores_<head>.npz and "
+                         "pooling_ablation.tsv")
+    ap.add_argument("--prior", type=float, default=0.08,
+                    help="nnPU class prior (default 0.08)")
+    ap.add_argument("--epochs", type=int, default=100,
+                    help="maximum epochs per head (default 100)")
+    ap.add_argument("--batch-size", type=int, default=256,
+                    help="peptides per step (default 256)")
+    ap.add_argument("--lr", type=float, default=1e-3,
+                    help="Adam learning rate (default 0.001)")
+    ap.add_argument("--patience", type=int, default=20,
+                    help="early-stopping patience in epochs (default 20)")
+    ap.add_argument("--seed", type=int, default=42,
+                    help="RNG seed (default 42)")
+    ap.add_argument("--heads", nargs="+", default=["mean", "max", "attention", "cnn9"],
+                    help="heads to fit (default mean max attention cnn9)")
     args = ap.parse_args()
 
     os.makedirs(args.output_dir, exist_ok=True)
@@ -237,7 +195,6 @@ def main():
     y = {s: split[s]["label"].values.astype(np.float32) for s in split}
     plen = {s: split[s]["peptide"].str.len().values for s in split}
 
-    # Per-dimension stats over REAL residues in train only.
     tr_rows = rows["train"]
     samp = tr_rows[np.random.default_rng(0).choice(len(tr_rows),
                                                    size=min(20000, len(tr_rows)), replace=False)]

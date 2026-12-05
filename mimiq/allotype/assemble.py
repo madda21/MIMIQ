@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""Build the allotype training sets.
-This reproduces our published run and is not portable: it reads the
-workspace the paper's runs were done in.
-"""
+"""builds the allotype training sets from the workspace the published runs were done in, which is not part of the repository."""
 import argparse
 import collections
 import gzip
@@ -27,8 +24,6 @@ FASTA = f"{ROOT}/inputs_frozen/human_sp.fasta"
 SYSPSM = f"{ROOT}/analysis/db_survey/systemhc/work/systemhc_dq_psms.tsv.gz"
 IEDB_DIR = f"{ROOT}/analysis/db_survey/iedb/lists"
 
-# Checksums of the frozen inputs. A changed input would shift every number
-# downstream without raising an error, so a mismatch stops the run.
 EXPECT_MD5 = {
     FASTA: "77120a6163f1f4f0047350fbd34f49ef",
     SYSPSM: "558f3bf5aaf6324fc7c75b85d9573069",
@@ -44,10 +39,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--min-ligands", type=int, default=250,
                     help="D20: minimum distinct ligands for a groove to enter the assembly")
-    ap.add_argument("--mask-scope", default="all_dq", choices=["all_dq", "own_groove"])
-    ap.add_argument("--holdout-ba", default="all", choices=["all", "nonbinders"])
-    ap.add_argument("--ratio-other", type=float, default=1.5)
-    ap.add_argument("--ratio-generated", type=float, default=1.5)
+    ap.add_argument("--mask-scope", default="all_dq", choices=["all_dq", "own_groove"],
+                    help="")
+    ap.add_argument("--holdout-ba", default="all", choices=["all", "nonbinders"],
+                    help="")
+    ap.add_argument("--ratio-other", type=float, default=1.5,
+                    help="")
+    ap.add_argument("--ratio-generated", type=float, default=1.5,
+                    help="")
     ap.add_argument("--flank", type=int, default=2, help="Figure-1 extension per terminus")
     ap.add_argument("--pos-len-filter", default="match_draw_range",
                     choices=["match_draw_range", "keep_all"],
@@ -60,12 +59,12 @@ def main():
                          "costs nothing at evaluation. Short and over-long ligands are "
                          "STILL masked and STILL rejected from draws -- only the training "
                          "rows go. keep_all reproduces the leaky behaviour for comparison.")
-    ap.add_argument("--seed", type=int, default=20261008)
+    ap.add_argument("--seed", type=int, default=20261008,
+                    help="")
     a = ap.parse_args()
     rng = np.random.default_rng(a.seed)
     REP = {"args": vars(a)}
 
-    # 0. input integrity
     for p, want in EXPECT_MD5.items():
         got = md5file(p)
         if got != want:
@@ -75,7 +74,6 @@ def main():
     REP["input_md5"] = {os.path.relpath(p, ROOT): md5file(p) for p in
                         [FASTA, SYSPSM, PSEUDO_FILE] + BA_GLOB}
 
-    # 1. grooves
     PS = pd.read_csv(PSEUDO_FILE, sep=r"\s+", header=None, names=["allele", "pseudo"])
     pmap = dict(zip(PS.allele, PS.pseudo))
     if DQ25_ALLELE not in pmap or DQ8_ALLELE not in pmap:
@@ -92,7 +90,6 @@ def main():
                      "n_alleles_sharing_dq8": len(by_pseudo[P8])}
     log(f"alleles sharing the DQ2.5 groove: {len(by_pseudo[P25])}; DQ8: {len(by_pseudo[P8])}")
 
-    # 2. proteome
     SEQ = {}
     for acc, s in read_fasta(FASTA):
         SEQ[norm_acc(acc)] = s.upper()
@@ -101,8 +98,6 @@ def main():
                        "n_residues": int(sum(map(len, SEQ.values()))),
                        "release": "UniProt 2026_02 reviewed human SwissProt, frozen at "
                                   "run time and not re-downloadable"}
-    # 9-mer -> accessions, for locating a peptide whose declared accession is absent or
-    # wrong. Exact: the candidate is confirmed with str.find, never by the k-mer alone.
     KMER = collections.defaultdict(list)
     for acc, s in SEQ.items():
         for i in range(len(s) - CORE + 1):
@@ -110,7 +105,6 @@ def main():
     log(f"proteome 9-mer index: {len(KMER):,} distinct 9-mers")
 
     def _find_all(s, pep):
-        """Every start offset of pep in s, including overlapping repeats."""
         out, i = [], s.find(pep)
         while i >= 0:
             out.append(i)
@@ -118,18 +112,6 @@ def main():
         return out
 
     def locate_all(pep, declared):
-        """EVERY occurrence of pep in EVERY protein: [(acc, start1, end1), ...], declared
-        accessions first so element 0 keeps the primary-accession semantics the split
-        grouping uses.
-
-        Every site matters: masking only the first leaves the other copies
-        drawable into the unlabelled pool. 4,683 positives occur in more than one
-        protein, which left 31,247 residues (9.8%) unmasked across 372
-        ligand-bearing proteins that were never masked at all. The exact-string
-        reject catches a window identical to a ligand but not one that merely
-        overlaps it by a core's length or more; that overlapping window shares a
-        register with the ligand, and it is the channel this closes.
-        """
         hits, seen_acc = [], set()
         cands = list(declared)
         if len(pep) >= CORE:
@@ -145,7 +127,6 @@ def main():
                 hits.append((acc, i + 1, i + len(pep)))
         return hits
 
-    # 3. held-out BA set
     ba = []
     for p in BA_GLOB:
         ba.append(pd.read_csv(p, sep=r"\s+", header=None,
@@ -180,7 +161,6 @@ def main():
     REP["heldout_ba"] = ba_report
     HB = pd.DataFrame(ba_rows, columns=["allotype", "peptide", "target",
                                         "is_nonbinder", "ba_allele"])
-    # The expected counts, checked rather than assumed.
     exp = {"DQ2.5": 1893, "DQ8": 2478}
     for k, n in exp.items():
         got = int(HB[(HB.allotype == k) & HB.is_nonbinder].peptide.nunique())
@@ -200,12 +180,9 @@ def main():
                            "all_measured": int(HB.peptide.nunique()),
                            "nonbinders_only": int(HB[HB.is_nonbinder].peptide.nunique())}
 
-    # 4. SysteMHC positives
     SY = pd.read_csv(SYSPSM, sep="\t", low_memory=False)
     log(f"SysteMHC PSM table: {len(SY):,} rows, {SY.allele.nunique()} alleles")
     SY["pep"] = SY.peptide_norm.map(normalise)
-    # The input is already normalised, so this must be a no-op. Checked rather than
-    # assumed: a normaliser that disagreed would silently split peptide identities.
     changed = int((SY.pep != SY.peptide_norm.astype(str)).sum())
     log(f"SysteMHC: our normaliser changed {changed:,} of {len(SY):,} already-normalised "
         f"strings (expected 0)")
@@ -220,13 +197,6 @@ def main():
     def sys_accs(protein_field):
         return [norm_acc(x) for x in ACC_IN_PROTEIN.findall(str(protein_field))]
 
-    # 5. IEDB positives
-    # POSITIVE EVIDENCE, stated: a peptide is an IEDB positive for an allotype if it has
-    # at least one ELUTION row (n_elution > 0) or a binding-assay call of 'binder' at the
-    # 500 nM cut. MEDi (reference 1040686 / PMID 35486722) is binarised re-deposited data
-    # and is excluded from the BINDING evidence, which is why the survey emitted
-    # *_binding_excl_medi: its DQ8 binding count falls 2,617 -> 1,359. Elution rows are
-    # kept regardless, since MEDi is a binding re-deposition.
     iedb_rows = {"strict": [], "groove": []}
     iedb_report = {}
     for name, tag in (("DQ2.5", "dq25"), ("DQ8", "dq8")):
@@ -257,19 +227,7 @@ def main():
             f"union {v['positives_union']:>6,}")
     REP["iedb"] = iedb_report
 
-    # 6. positive frames
-    # One row per (groove, peptide). `defn` selects which alleles count as DQ2.5 / DQ8.
     def build_positives(defn):
-        """-> DataFrame[pseudo, peptide, source_db, declared_accs], one row per
-        (groove pseudosequence, peptide).
-
-        STRICT: a SysteMHC row counts for the DQ2.5 or DQ8 groove only if its own allele
-        string is the canonical one; rows from the other pseudosequence-identical alleles
-        are discarded for those two grooves (they remain available through their own
-        groove, which is a different pseudosequence only if it differs).
-        GROOVE: every pseudosequence-identical allele contributes.
-        The IEDB side uses that definition's own verified table.
-        """
         rows = []
         for r in SY.itertuples():
             if defn == "strict" and r.pseudo in (P25, P8) \
@@ -296,7 +254,6 @@ def main():
             "dq25": n25, "dq8": n8,
             "distinct_peptides": int(P.peptide.nunique())}
 
-    # 7. locate every positive peptide
     allpep = sorted(set(POS["groove"].peptide) | set(POS["strict"].peptide))
     declared = collections.defaultdict(set)
     for P in POS.values():
@@ -309,8 +266,8 @@ def main():
         if not hits:
             how["unlocated"] += 1
             continue
-        locs[p] = hits                     # ALL sites -> masking
-        loc[p] = hits[0]                   # primary site -> the acc column / split
+        locs[p] = hits
+        loc[p] = hits[0]
         how["located"] += 1
         n_extra_sites += len(hits) - 1
         if len(hits) > 1:
@@ -334,7 +291,6 @@ def main():
                                "positive whose source antigen is non-human (e.g. "
                                "Mycobacterium tuberculosis PPE68) cannot be located "
                                "and contributes no protein to the masking."}
-    # per-allotype location fraction
     for d in ("strict", "groove"):
         for nm, ps in (("dq25", P25), ("dq8", P8)):
             s = set(POS[d][POS[d].pseudo == ps].peptide)
@@ -344,12 +300,7 @@ def main():
             log(f"  located [{d} {nm}]: {len(s & set(loc)):,}/{len(s):,} = "
                 f"{100 * len(s & set(loc)) / max(1, len(s)):.2f}%")
 
-    # 8. Figure-1 masking: the global mask
-    # Known binding regions are masked and extended by --flank residues each side.
-    # --mask-scope all_dq takes the union over every groove in the assembly, which also
-    # makes the generated pool identical across assemblies, so they compare.
     def mask_intervals(scope_pseudos):
-        """accession -> sorted list of 0-based half-open masked [lo, hi)."""
         iv = collections.defaultdict(list)
         for r in POS["groove"].itertuples():
             if scope_pseudos is not None and r.pseudo not in scope_pseudos:
@@ -376,10 +327,6 @@ def main():
         f"{sum(hi - lo for v in MASK_ALL.values() for lo, hi in v):,}")
 
     def retained_segments(mask):
-        """accession -> list of (lo, hi) retained segments of length >= MINLEN.
-
-        The complement of the masked intervals, with every segment shorter than the
-        minimum peptide length discarded."""
         seg = {}
         n_all = n_kept = 0
         for acc, iv in mask.items():
@@ -413,20 +360,15 @@ def main():
         "proteins_with_usable_segment": len(SEGS_ALL),
         "min_peptide_length": MINLEN,
     }
-    # 9. the generated unlabelled
     POSSET_ALL = set(POS["groove"].peptide) | set(POS["strict"].peptide)
 
     def window_tables(segs):
-        """For every peptide length L in [MINLEN, MAXLEN], a flat table of the retained
-        segments that can hold a window of that length, with the cumulative count of
-        valid start positions. A draw is then one uniform float plus a searchsorted, so
-        the cost does not grow with the number of proteins."""
         flat_acc = np.array([acc for acc in sorted(segs) for _ in segs[acc]], dtype=object)
         flat_lo = np.array([lo for acc in sorted(segs) for lo, hi in segs[acc]], dtype=np.int64)
         flat_hi = np.array([hi for acc in sorted(segs) for lo, hi in segs[acc]], dtype=np.int64)
         tabs = {}
         for L in range(MINLEN, MAXLEN + 1):
-            n = flat_hi - flat_lo - L + 1          # valid starts per segment
+            n = flat_hi - flat_lo - L + 1
             keep = n > 0
             if not keep.any():
                 tabs[L] = None
@@ -436,12 +378,6 @@ def main():
         return tabs
 
     def generate(want, length_pool, mask, tabs, seen):
-        """Draw L from the POSITIVES' length distribution, then a window of length L
-        uniformly over every valid start position lying inside a SINGLE retained
-        segment. Never spanning a masked interval is structural, because a window
-        inside one retained segment cannot reach a masked position; it is additionally
-        ASSERTED on every accepted draw, and the assertion failing kills the stage
-        rather than silently emitting a junction sequence."""
         out, tries, rejected = [], 0, 0
         cap = max(want * 200, 20000)
         while len(out) < want and tries < cap:
@@ -452,9 +388,6 @@ def main():
                 rejected += 1
                 continue
             accs, los, cum, tot = t
-            # ONE uniform integer over every valid start position in every retained
-            # segment: searchsorted picks the segment, the remainder picks the offset.
-            # That is exactly uniform over windows, not over segments.
             u = int(rng.integers(0, tot))
             k = int(np.searchsorted(cum, u, side="right"))
             base = int(cum[k - 1]) if k else 0
@@ -478,7 +411,6 @@ def main():
     log(f"valid windows available per length (all_dq mask): {_navail}")
     REP["masking"]["valid_windows_per_length"] = _navail
 
-    # 10. assemble datasets
     def assemble(model, defn):
         P = POS[defn]
         if model == "A":
@@ -487,17 +419,11 @@ def main():
             byg = P.groupby("pseudo").peptide.nunique()
             keep_ps = set(byg[byg >= a.min_ligands].index) | {P25, P8}
         P = P[P.pseudo.isin(keep_ps)].copy()
-        # LENGTH FLOOR, applied to the training frame only: the masking and the
-        # positive set are untouched, so every short or over-long ligand is still
-        # masked and still rejected from the generated draws. It also makes the
-        # training stage's own drop of unembeddable rows a no-op, so the counts
-        # reported here are the counts trained on.
         n_pre_len = len(P)
         if a.pos_len_filter == "match_draw_range":
             pl = P.peptide.str.len()
             P = P[(pl >= MINLEN) & (pl <= MAXLEN)].copy()
         n_len_dropped = n_pre_len - len(P)
-        # positives in the hold-out set are removed from the TRAINING FRAME entirely
         n_before = len(P)
         in_hold = P.peptide.isin(HOLD)
         n_pos_lost = int(in_hold.sum())
@@ -523,7 +449,6 @@ def main():
             own = pos_of[pg]
             for p in sorted(own):
                 out.append((pg, ps, p, prim.get(p, ""), 1, "observed", sdb.get(p, "")))
-            # --- other-groove ligands as UNLABELLED (nnPU pi_oth), never negatives
             if a.ratio_other > 0:
                 elig = sorted(set(P.peptide) - own)
                 want = int(a.ratio_other * len(own))
@@ -533,15 +458,12 @@ def main():
                         q = elig[int(i)]
                         out.append((pg, ps, q, prim.get(q, ""), 0, "other_allotype",
                                     sdb.get(q, "")))
-            # --- generated, by the Figure-1 procedure
             if a.mask_scope == "own_groove":
                 mk = mask_intervals({ps})
                 sg, _, _ = retained_segments(mk)
                 tb = window_tables(sg)
             else:
                 mk, tb = MASK_ALL, TABS_ALL
-            # sorted(), not set iteration: generate() indexes this pool by position, so
-            # an unordered pool makes the realised draws depend on hash randomisation.
             lens = np.array(sorted(len(p) for p in own if MINLEN <= len(p) <= MAXLEN))
             if len(lens) == 0:
                 lens = np.array([15])
@@ -558,7 +480,6 @@ def main():
                                        "label", "source", "source_db"])
         T = T.drop_duplicates(["pseudo_group", "peptide"]).reset_index(drop=True)
         assert not T.peptide.isin(HOLD).any(), "held-out peptide leaked into training frame"
-        # One accession per peptide, so a protein-grouped relation cannot straddle the split.
         canon = (T.sort_values("label", ascending=False)
                   .drop_duplicates("peptide").set_index("peptide").acc.to_dict())
         T["canon_acc"] = T.peptide.map(canon)
@@ -566,8 +487,6 @@ def main():
         T["core_family"] = T.peptide.map(components(upeps))
         T["union_family"] = T.peptide.map(
             components(upeps, also_group={p: canon.get(p) or None for p in upeps}))
-        # A representative allele NAME per groove, not a groove id: downstream code
-        # selects on allele name, and an id here matches nothing without erroring.
         rep = {}
         for ps, pg in groups.items():
             cands = sorted(by_pseudo.get(ps, []))
@@ -576,16 +495,9 @@ def main():
         T["allele"] = T.pseudo_group.map(rep)
         b = T.union_family.astype(str).map(split_bucket)
         T["split"] = np.where(b <= 6, "train", np.where(b == 7, "val", "test"))
-        # These two assertions are TAUTOLOGICAL and are kept only as cheap regression
-        # tripwires: `split` is a pure function of `union_family`, and `union_family` is
-        # itself mapped from `peptide`, so neither can fail by construction. They prove
-        # nothing about leakage -- the check below is the one that does.
         assert T.groupby("union_family").split.nunique().max() == 1
         straddle = int((T.groupby("peptide").split.nunique() > 1).sum())
         assert straddle == 0, f"{straddle} peptides straddle the split"
-        # THE REAL CHECK. The split exists to break the 9-mer-core relation, so this
-        # tests components(), which is the thing that can be wrong. A 9-mer
-        # shared across train and test is the leak that matters.
         _cs = collections.defaultdict(set)
         for _pep, _sp in zip(T.peptide.values, T.split.values):
             for _i in range(max(1, len(_pep) - CORE + 1)):
@@ -623,7 +535,6 @@ def main():
             "groove_map": {v: k for k, v in groups.items()},
             "peptide_list_md5": md5str("\n".join(sorted(T.peptide.unique()))),
         }
-        # length matching, measured
         pl = T[T.label == 1].length.values
         gl = T[T.source == "generated"].length.values
         if len(gl) > 5:
@@ -641,9 +552,6 @@ def main():
             log(f"  length match: positives mean {pl.mean():.2f} vs generated "
                 f"{gl.mean():.2f} | KS D={ks.statistic:.4f} p={ks.pvalue:.3g}")
         p = f"{DATA}/dataset_{model}_{defn}.csv.gz"
-        # mtime=0: gzip stamps the current time into its header by default, so two runs
-        # over identical data produce different bytes and different checksums. Pinning it
-        # makes the container a function of the content alone.
         T.to_csv(p, index=False, compression={"method": "gzip", "mtime": 0})
         log(f"  wrote {p}  rows {len(T):,}")
         return p, st
@@ -656,9 +564,6 @@ def main():
             stats[f"{model}_{defn}"] = st
     REP["datasets"] = stats
 
-    # 11. hold-out bookkeeping
-    # How contaminated is the hold-out by near-duplicates of training peptides? Reported
-    # for every build: an uncontaminated hold-out is what the evaluation rests on.
     for key, st in stats.items():
         T = pd.read_csv(f"{DATA}/dataset_{key.split('_')[0]}_{key.split('_')[1]}.csv.gz")
         tr = T[T.split == "train"]
@@ -678,7 +583,6 @@ def main():
     HB.to_csv(hb_path, index=False)
     log(f"wrote {hb_path}  {len(HB):,} rows")
 
-    # all peptides that stage 2 must embed: every training frame plus the hold-out
     need = set(HB.peptide)
     for p in paths:
         need |= set(pd.read_csv(p, usecols=["peptide"]).peptide.astype(str))
@@ -689,7 +593,6 @@ def main():
     log(f"wrote {ap_path}  {len(need):,} distinct peptides (<= {MAXLEN} aa)")
     REP["peptides_to_embed"] = {"n": len(need), "md5_of_list": md5str("\n".join(need))}
 
-    # grooves to embed, per (model, def)
     gp_path = f"{DATA}/grooves.tsv"
     rows = []
     for key, st in stats.items():

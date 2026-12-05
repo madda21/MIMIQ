@@ -1,33 +1,5 @@
 #!/usr/bin/env python3
-r"""Classify the mimicked human proteins by tissue specificity and shortlist the
-candidates whose human look-alike is tissue-restricted.
-
-Usage:
-    mimiq tolerance-tissue HITS HPA OUTDIR [--threshold X]
-
-    --threshold X   mean-logit gate applied to both sides (default 20.0)
-
-Example:
-    mimiq tolerance-tissue out/hits_with_human_dq.csv proteinatlas.tsv \
-        out/tissue --threshold 20
-
-HITS is a CSV needing human_uniprot, peptide, dq, human_dq and peptide_lean.
-HPA is the Human Protein Atlas proteinatlas.tsv download, read by column name:
-Uniprot, Gene, Gene description, RNA tissue specificity, RNA tissue specific
-nTPM, Protein class, Disease involvement, Subcellular main location and
-Secretome location. A missing column is filled with an empty string.
-
-Writes into OUTDIR:
-    specificity_composition.csv   set, n, and the percentage in each HPA
-        specificity class
-    organ_enrichment.csv          foreground, background, term, k, n_bg,
-        expected, fold, p, q_bh
-    both_presentable_annotated.csv  the gated hits with the HPA columns added
-    organ_shortlist.csv           the tissue-restricted subset of those, in a
-        disease-relevant organ, sorted by organ then dq
-
-The specificity classes are HPA's own categorical columns, not recomputed here.
-"""
+"""classifies the mimicked human proteins by tissue specificity and shortlists the candidates whose human look-alike is tissue-restricted."""
 
 import argparse
 import os
@@ -39,9 +11,6 @@ import pandas as pd
 from scipy.stats import hypergeom
 
 DQ_TIER = 20.0
-# organs where a DQ-restricted response is mechanistically interesting.
-# celiac -> small intestine; T1D -> pancreas; plus the rest of the gut tract
-# the microbiome contacts, and thyroid as the third DQ-linked axis.
 FOCUS = {
     "small intestine": "celiac (DQ2.5)", "duodenum": "celiac (DQ2.5)",
     "intestine": "celiac (DQ2.5)",
@@ -53,7 +22,6 @@ FOCUS = {
 
 
 def enrich(fg, bg, key):
-    """Hypergeometric, with fg required to be a SUBSET of bg."""
     bg = set(bg) | set(fg)
     M, N = len(bg), len(fg)
     rows = []
@@ -74,12 +42,16 @@ def enrich(fg, bg, key):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("hits")
-    ap.add_argument("hpa")
-    ap.add_argument("outdir")
-    ap.add_argument("--threshold", type=float, default=DQ_TIER)
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("hits",
+                    help="a CSV needing human_uniprot, peptide, dq, human_dq and peptide_lean")
+    ap.add_argument("hpa",
+                    help="the Human Protein Atlas proteinatlas.tsv download, read by column name ")
+    ap.add_argument("outdir",
+                    help="receives specificity_composition.csv, organ_enrichment.csv, "
+                         "both_presentable_annotated.csv and organ_shortlist.csv")
+    ap.add_argument("--threshold", type=float, default=DQ_TIER,
+                    help="mean-logit gate applied to both sides (default 20.0)")
     args = ap.parse_args()
     os.makedirs(args.outdir, exist_ok=True)
     T = args.threshold
@@ -90,7 +62,6 @@ def main():
 
     A = pd.read_csv(args.hpa, sep="\t", low_memory=False)
     A.columns = [c.strip('"') for c in A.columns]
-    # HPA lists several accessions per gene; explode so any of them can join
     A["acc"] = A.Uniprot.fillna("").astype(str).str.split(",")
     A = A.explode("acc")
     A["acc"] = A.acc.str.strip()
@@ -98,7 +69,6 @@ def main():
     G = A.drop_duplicates("acc").set_index("acc")
     print(f"HPA: {A.Gene.nunique():,} genes | {len(G):,} accessions", file=sys.stderr)
 
-    # tiers
     raw = set(H.human_uniprot.dropna())
     hum = set(H[H.human_dq >= T].human_uniprot.dropna())
     both = set(H[(H.dq >= T) & (H.human_dq >= T)].human_uniprot.dropna())
@@ -112,7 +82,6 @@ def main():
         print(f"  {k:<20} {len(v):>6,} proteins | "
               f"{len(v & set(G.index)):>6,} in HPA", file=sys.stderr)
 
-    # specificity category composition
     spec = G["RNA tissue specificity"].fillna("unknown")
     print("\n" + "=" * 78, file=sys.stderr)
     print("RNA TISSUE SPECIFICITY COMPOSITION", file=sys.stderr)
@@ -129,9 +98,7 @@ def main():
     print(C.to_string(index=False), file=sys.stderr)
     C.to_csv(os.path.join(args.outdir, "specificity_composition.csv"), index=False)
 
-    # which organs, vs both backgrounds
     def organ_key(universe):
-        """term -> set(accessions enriched/enhanced in that tissue)."""
         key = {}
         sub = G.loc[list(universe & allp)]
         for acc, txt in sub["RNA tissue specific nTPM"].fillna("").items():
@@ -166,7 +133,6 @@ def main():
                   "matched\n  proteins are conservation-driven and mostly "
                   "ubiquitously expressed.", file=sys.stderr)
 
-    # THE DELIVERABLE: organ-relevant shortlist
     print("\n" + "=" * 78, file=sys.stderr)
     print("SHORTLIST: candidates whose human look-alike is tissue-restricted",
           file=sys.stderr)

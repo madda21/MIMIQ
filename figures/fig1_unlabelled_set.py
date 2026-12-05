@@ -1,15 +1,5 @@
 #!/usr/bin/env python3
-"""Figure 1 - construction of the unlabelled (protein-derived negative) set.
-
-A SCHEMATIC: it has no data inputs. Nothing in it is a measured quantity, so
-there is no data file to read; every number below is a layout coordinate.
-
-Geometry is expressed in the manuscript figure's own pixel frame (1043 x 541)
-and converted by one scale factor, so the drawing is the approved layout rather
-than a fresh set of choices.
-
-Run:  python fig1_unlabelled_set.py        ->  Fig1.pdf, Fig1.tif
-"""
+"""draws Figure 1, how the unlabelled set is built, as a schematic with no data inputs, and writes Fig1.pdf and Fig1.tif."""
 import os
 
 import style as st
@@ -21,7 +11,7 @@ OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "output")
 PX_W, PX_H = 1043, 541
 W = st.FULL
 S = W / PX_W
-H = PX_H * S                                     # 3.890 in
+H = PX_H * S
 
 
 def ix(p):          return p * S
@@ -29,7 +19,6 @@ def iy(p):          return (PX_H - p) * S
 def ih(p0, p1):     return (p1 - p0) * S
 
 
-# ---- palette, measured off the manuscript figure ---------------------------
 C_BAR, C_BAR_E = "#ecece8", "#a9a9a2"
 C_LIG, C_FLANK = "#7fa8ce", "#bcd3e8"
 C_MASK, C_KEPT, C_SHORT = "#dcdcd8", "#a9d1a0", "#c8d8c3"
@@ -37,7 +26,6 @@ C_BAD, C_INK, C_MUTE = "#bf5a50", "#2e2e2b", "#5a5a54"
 C_GUIDE, C_GUIDE_BAD = "#dededa", "#e8c3bf"
 C_KEPT_E = "#4e8b33"
 
-# ---- layout, in the figure's own pixel frame -------------------------------
 PLOT_X0, PLOT_X1 = 202, 862
 LBL_X = 180
 PROTEIN_Y = (33, 55)
@@ -92,12 +80,10 @@ def main():
         ax.plot([ix(b)] * 2, [iy(REJ_BOX_Y[0]), iy(MASK_Y[1])],
                 color=C_GUIDE_BAD, lw=0.7, ls=(0, (1.4, 1.6)), zorder=1)
 
-    # row 1 - the protein
     rect(ax, PLOT_X0, PROTEIN_Y[0], PLOT_X1, PROTEIN_Y[1], facecolor=C_BAR,
          edgecolor=C_BAR_E, linewidth=0.7, zorder=2)
     rowlabel(ax, PROTEIN_Y, "Protein")
 
-    # row 2 - known DQ ligands
     ax.plot([ix(PLOT_X0), ix(PLOT_X1)], [iy(RULE_Y)] * 2, color=C_MUTE,
             lw=0.8, zorder=2)
     for s, e in LIGX:
@@ -105,7 +91,6 @@ def main():
              zorder=3)
     rowlabel(ax, LIG_Y, "Known DQ ligands")
 
-    # the +/- 2 aa extension arrows
     for s, e in EXT:
         for x0, x1 in ((s, s - 17), (e, e + 17)):
             ax.add_patch(FancyArrowPatch(
@@ -113,7 +98,6 @@ def main():
                 arrowstyle="-|>", mutation_scale=5.0, linewidth=0.9,
                 color=C_FLANK, shrinkA=0, shrinkB=0, zorder=3))
 
-    # row 3 - extend
     ax.plot([ix(PLOT_X0), ix(PLOT_X1)],
             [iy((EXT_Y[0] + EXT_Y[1]) / 2)] * 2, color=C_MUTE, lw=0.8, zorder=2)
     for (s, e), (bs, be) in zip(EXT, LIGX):
@@ -123,7 +107,6 @@ def main():
              edgecolor="none", zorder=4)
     rowlabel(ax, EXT_Y, "Extend", "± 2 aa")
 
-    # row 4 - mask, keep segments
     for s, e in MASKED:
         rect(ax, s, MASK_Y[0], e, MASK_Y[1], facecolor=C_MASK,
              edgecolor="none", zorder=2)
@@ -138,7 +121,6 @@ def main():
                 zorder=4)
     rowlabel(ax, MASK_Y, "Mask", "keep segments")
 
-    # row 5 - sample within one segment
     rect(ax, PLOT_X0, SAMP_BAR_Y[0], PLOT_X1, SAMP_BAR_Y[1], facecolor=C_MASK,
          edgecolor="none", zorder=2)
     for s, e in KEPT:
@@ -148,7 +130,6 @@ def main():
             edgecolor=C_KEPT_E, linewidth=0.8, zorder=3))
     rowlabel(ax, SAMP_BOX_Y, "Sample", "13–25 aa")
 
-    # the rejected draw - a window spanning a masked gap
     rect(ax, PLOT_X0, REJ_BAR_Y[0], PLOT_X1, REJ_BAR_Y[1], facecolor=C_MASK,
          edgecolor="none", zorder=2)
     for s, e in KEPT:
@@ -160,7 +141,6 @@ def main():
     ax.text(ix(884), iy((REJ_BOX_Y[0] + REJ_BOX_Y[1]) / 2), "spans a gap",
             ha="left", va="center", fontsize=st.PT_SMALL, color=C_BAD, zorder=4)
 
-    # the consequence - two ends abutting at a junction that never existed
     for (s, e), tip in zip(REJ_DASH, (INSET[0] + 28, INSET[2] - 28)):
         ax.add_patch(FancyArrowPatch(
             (ix((s + e) / 2), iy(REJ_BOX_Y[1] + 5)), (ix(tip), iy(INSET[1] - 4)),
@@ -177,7 +157,6 @@ def main():
     ax.text(ix(592), iy((INSET[1] + INSET[3]) / 2), "artificial junction",
             ha="left", va="center", fontsize=st.PT_SMALL, color=C_BAD, zorder=5)
 
-    # legend - five categories, so colour is never the only cue
     ly0, ly1 = LEG_Y
     for x0, lab, col in LEG:
         rect(ax, x0, ly0, x0 + 19, ly1, facecolor=col, edgecolor="none",

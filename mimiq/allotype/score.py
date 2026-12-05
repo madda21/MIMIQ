@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""Score peptides with the allotype model
-"""
+"""scores peptides with the allotype model and writes the per-arm DQ2.5 and DQ8 scores to the output csv."""
 import hashlib
 import os
 import sys
@@ -25,7 +24,7 @@ PSEUDO = {"DQ2.5": "YNYHQRXFATVLHSLYFGLSSFAIRKARVHLETT",
 
 T500 = 0.4256251898
 
-MD5 = {           # every entry is a file this repository ships
+MD5 = {
     f"{V8MODELS}/A_groove_s20261006.pt": "4335c1cebec40e3df572b15fef54f645",
     f"{V8MODELS}/A_groove_s20261007.pt": "f986b98fad56e792c88d27454e6ec6f3",
     f"{V8MODELS}/A_groove_s20261008.pt": "9f4b19b1e6caa0212d0d24fa3bb6e890",
@@ -78,8 +77,6 @@ def assert_inputs(*paths):
 
 
 def assert_one_length(strings, label):
-    """Refuse a scoring call unless every string is the same length.
-    """
     ls = sorted({len(s) for s in strings})
     print(f"single-length assertion [{label}]: n={len(strings)} distinct lengths={ls}")
     if len(ls) != 1:
@@ -103,8 +100,6 @@ def assert_length_range(strings, label):
 
 
 def load_esm(dev):
-    """ESM-2 650M, from the pinned revision, via the one loader in mimiq.esm2.
-    """
     tok, esm = esm2.load(device=dev)
     xid = tok.convert_tokens_to_ids("X")
     log(f"{esm2.provenance()} on {dev}; 'X' token id {xid} "
@@ -118,8 +113,6 @@ def load_nets(dev, variants=None):
     nets, gidx = {}, None
     for tag in variants:
         for sd in SEEDS:
-            # weights_only=False: the repo's own shipped checkpoint, not untrusted
-            # input. torch 2.6 flipped this default to True.
             ck = torch.load(f"{V8MODELS}/{tag}_s{sd}.pt", map_location="cpu",
                             weights_only=False)
             assert ck["groove_enc"] == "esm2mean", ck["groove_enc"]
@@ -242,7 +235,6 @@ def device():
 
 
 def manifest_row(path, root, version_string, n_records, count_command):
-    """One manifest.tsv row for a produced file."""
     import subprocess
     sha = hashlib.sha256(open(path, "rb").read()).hexdigest()
     return "\t".join([
@@ -253,25 +245,28 @@ def manifest_row(path, root, version_string, n_records, count_command):
 
 
 def main():
-    """Score peptides with the allotype-resolved model under both DQ arms.
-
-    Reads a CSV with a `peptide` column, writes one row per peptide with the
-    per-seed logits, the ensemble mean for DQ2.5 and DQ8, and their difference.
-    """
     import argparse
     import json
 
-    ap = argparse.ArgumentParser(description=main.__doc__)
+    ap = argparse.ArgumentParser(
+        description="Score peptides with the allotype-resolved model under both DQ "
+                    "arms. Reads a CSV with a `peptide` column, writes one row per "
+                    "peptide with the per-seed logits, the ensemble mean for DQ2.5 "
+                    "and DQ8, and their difference.")
     ap.add_argument("peptides_csv", help="CSV with a 'peptide' column")
-    ap.add_argument("output_csv")
-    ap.add_argument("--column", default="peptide")
+    ap.add_argument("output_csv",
+                    help="")
+    ap.add_argument("--column", default="peptide",
+                    help="")
     ap.add_argument("--variants", default=",".join(VARIANTS),
                     help="comma-separated checkpoint variants to ensemble")
-    ap.add_argument("--batch", type=int, default=BATCH)
+    ap.add_argument("--batch", type=int, default=BATCH,
+                    help="")
     ap.add_argument("--tf32", default=None, choices=["on", "off"],
                     help="force TF32 on Ampere and later; default is the "
                          "library setting used by the published runs")
-    ap.add_argument("--report-json", default="")
+    ap.add_argument("--report-json", default="",
+                    help="")
     a = ap.parse_args()
 
     set_precision(None if a.tf32 is None else (a.tf32 == "on"))

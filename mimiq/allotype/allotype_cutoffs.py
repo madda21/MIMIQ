@@ -1,56 +1,5 @@
 #!/usr/bin/env python3
-"""Set the published allotype cutoffs from the scored background, and sweep them.
-
-Produces: the allotype operating points the paper reports -- the per-arm
-    background upper-tail quantiles on the pre-registered grid, the
-    ligand-length-matched marginal that is the primary one, and the 8x8
-    operating-point sweep with the four-class call at each point. The
-    q0.950 / q0.975 / q0.990 cutoffs in the deposit's by_cutoff.csv are three
-    points of this grid.
-Inputs:  reference/bg_scores.csv.gz          scored background windows
-         reference/bg_proteome.csv.gz        the background's source proteins
-         reference/t1_background_report.json how the background was built
-         reference/heldout_ensemble_A_groove.csv.gz  the held-out ensemble
-         reference/heldout_ba.csv            the measured binding truth
-Outputs: $MIMIQ_RESULTS (default <repo>/results/)
-             background_by_length.csv        per-length quantiles
-             operating_point_sweep.csv       the 8x8 sweep
-             operating_point_bootstrap.csv   cluster-bootstrap CIs
-             both_cell_conjunction.csv       the BOTH-cell diagnosis
-             allotype_cutoffs_report.json    every number above, with digests
-Run:     mimiq allotype-cutoffs
-
-Side effects: writes five files into $MIMIQ_RESULTS and creates that directory
-if absent. Reads nothing outside reference/. No network. Deterministic: the
-bootstrap is seeded at BOOT_SEED and the quantile grid is fixed below.
-
-PRE-REGISTERED QUANTILE GRID. Declared in source before any accuracy was
-computed from it -- the background was built and scored by earlier stages, and
-no four-class metric existed until this file ran:
-
-    QGRID = 0.500 0.750 0.900 0.950 0.975 0.990 0.995 0.999
-
-Thresholds are the background's upper-tail quantiles at those levels, taken
-INDEPENDENTLY per arm, and the sweep is the full 8x8 cross product. Nothing is
-tuned on the held-out labels: the held-out set only evaluates.
-
-ACCURACY IS NOT THE HEADLINE. always-NEITHER scores 1609/2395 = 0.6718 on this
-truth. Every table carries balanced accuracy (mean per-class recall) and
-macro-F1 next to it, and the always-NEITHER and always-majority references are
-computed, not quoted.
-
-THE BACKGROUND'S LENGTH MARGINAL. The background is 10,000 windows at EVERY
-length 13..25, which is not a length distribution anyone would deploy against.
-Three marginals are therefore reported, all by reweighting the SAME scored
-windows:
-  ligand_matched  the 13-25 length distribution of the model's own observed
-                  ligands, which is also the distribution its generated
-                  unlabelled pool was drawn from -- the primary.
-  uniform         equal weight per length, assumption-free.
-  heldout_matched the held-out BA set's own length distribution, which makes
-                  the background and the evaluation set length-comparable.
-Per-length quantiles are reported too, so any other marginal can be derived.
-"""
+"""sets the published per-arm allotype cutoffs from the scored background and sweeps them, writing five files into $MIMIQ_RESULTS including allotype_cutoffs_report.json."""
 import itertools
 import json
 import os
@@ -64,10 +13,10 @@ from sklearn.metrics import roc_auc_score
 from .common import CORE, MAXLEN, MINLEN, components, log, md5file
 from ..paths import REFERENCE, RESULTS
 
-REF = REFERENCE          # every input ships here
-OUT = RESULTS            # every output is written here
+REF = REFERENCE
+OUT = RESULTS
 
-TAGS = ["A_groove"]      # the one deployed allotype variant
+TAGS = ["A_groove"]
 SEEDS = [20261006, 20261007, 20261008]
 QGRID = [0.500, 0.750, 0.900, 0.950, 0.975, 0.990, 0.995, 0.999]
 CLASSES = ["DQ2.5-leaning", "DQ8-leaning", "BOTH", "NEITHER"]
@@ -75,9 +24,7 @@ NBOOT = 500
 BOOT_SEED = 20261009
 
 
-# ------------------------------------------------------------------ small utilities
 def wquant(x, w, qs):
-    """Weighted quantiles (linear interpolation on the weighted CDF)."""
     o = np.argsort(x, kind="stable")
     xs, ws = np.asarray(x)[o], np.asarray(w, dtype=np.float64)[o]
     c = np.cumsum(ws)
@@ -102,7 +49,6 @@ def four_class(s25, s8, t25, t8):
 
 
 def metrics(tru, called):
-    """accuracy, balanced accuracy (mean per-class recall), macro-F1, per-cell R/P."""
     out = {"accuracy": float((tru == called).mean())}
     recs, f1s = [], []
     for c in CLASSES:
@@ -129,7 +75,6 @@ def main():
     REP = {"slurm_job_id": os.environ.get("SLURM_JOB_ID", "NOT_IN_SLURM"),
            "qgrid": QGRID, "nboot": NBOOT, "boot_seed": BOOT_SEED, "tags": TAGS}
 
-    # ------------------------------------------------------------- truth
     HB = pd.read_csv(f"{REF}/heldout_ba.csv")
     HB["peptide"] = HB.peptide.astype(str)
     HB["is_nonbinder"] = HB.is_nonbinder.astype(bool)
@@ -150,7 +95,6 @@ def main():
     REP["always_neither_accuracy"] = tcounts.get("NEITHER", 0) / len(common)
     REP["majority_class"] = max(tcounts, key=tcounts.get)
 
-    # -------------------------------------- the measured-truth BOTH ladder (step 4)
     import math
     ladder = []
     for nM in (5700.0, 2000.0, 500.0, 200.0, 50.0):
@@ -170,7 +114,6 @@ def main():
             f"(expected {r['expected_BOTH_if_independent']:7.1f}, excess "
             f"{r['excess_over_independence']:.3f}x)  NEITHER {r['NEITHER']}")
 
-    # ---------------------------------------- 9-mer families on the held-out set
     comp = components(common)
     fam = pd.Series({p: comp[p] for p in common})
     sizes = fam.value_counts().values.astype(float)
@@ -184,7 +127,6 @@ def main():
     log(f"held-out 9-mer families: {len(sizes)} families over {len(common):,} peptides, "
         f"largest {int(sizes.max())}, Kish effective n {kish:.1f}")
 
-    # ---- how much INDEPENDENT evidence is there per truth class? (step 4/5)
     cls_fam = {}
     for c in CLASSES:
         ps = [p for p in common if cell[p] == c]
@@ -193,7 +135,6 @@ def main():
         cls_fam[c] = {"n_peptides": len(ps), "n_9mer_families": int(len(sz)),
                       "kish_effective_n": float(sz.sum() ** 2 / (sz ** 2).sum()),
                       "largest_family": int(sz.max()) if len(sz) else 0}
-    # families that straddle classes: a family containing both a BOTH and a NEITHER
     famcls = {}
     for p in common:
         famcls.setdefault(comp[p], set()).add(cell[p])
@@ -207,24 +148,17 @@ def main():
         f"{c} {cls_fam[c]['n_peptides']}p/{cls_fam[c]['n_9mer_families']}f "
         f"(Kish {cls_fam[c]['kish_effective_n']:.1f})" for c in CLASSES))
 
-    # ------------------------------------------------------------- background
     BG = pd.read_csv(f"{REF}/bg_scores.csv.gz")
     BG["peptide"] = BG.peptide.astype(str)
     PRO = BG[BG.in_proteome_bg].reset_index(drop=True)
     TI = BG[BG.in_tier_bg].reset_index(drop=True)
     log(f"background: proteome {len(PRO):,} rows, tier {len(TI):,} rows")
 
-    # length marginals
     def norm(d):
         s = float(sum(d.values()))
         return {int(k): v / s for k, v in d.items()}
     T1R = json.load(open(f"{REF}/t1_background_report.json"))
     LDs = T1R["length_distributions"]
-    # DELIBERATE, DO NOT "CORRECT" TO A_groove. The published run took the
-    # ligand_matched marginal from the A_strict ligand set and applied it to
-    # every variant, A_groove included. The two sets differ (10,057 vs 10,918
-    # ligands), so switching the key changes every quantile below and the
-    # cutoffs stop matching the paper. The key is kept as it ran.
     lig = norm({int(k): v for k, v in LDs["A_strict:observed_positives"].items()})
     hld = norm({int(k): v for k, v in LDs["heldout_ba_all"].items()})
     uni = {L: 1.0 / (MAXLEN - MINLEN + 1) for L in range(MINLEN, MAXLEN + 1)}
@@ -240,8 +174,6 @@ def main():
     PRO_LEN = PRO.len.values.astype(np.int64)
 
     def weights_idx(ii, marg):
-        """Per-row weights for a SUBSET (bootstrap resample) of PRO, using that
-        subset's own per-length counts so the target length marginal is exact."""
         ln = PRO_LEN[ii]
         cnt = np.bincount(ln, minlength=MAXLEN + 1).astype(float)
         pv = np.array([marg.get(L, 0.0) for L in range(MAXLEN + 1)], float)
@@ -249,7 +181,6 @@ def main():
         w = per[ln]
         return w / w.sum() if w.sum() > 0 else w
 
-    # ------------------------------------------------- 1. distributions and lengths
     REP["background_distributions"] = {}
     length_rows = []
     for tag in TAGS:
@@ -268,7 +199,6 @@ def main():
             d[allo]["tier15"] = {"n": int(len(TI)), "mean": mu, "sd": sd,
                                  "quantiles": {f"q{q:g}": float(np.quantile(TI[col], q))
                                                for q in QGRID}}
-            # per length
             for L in range(MINLEN, MAXLEN + 1):
                 s = PRO[PRO.len == L][col].values
                 if len(s) == 0:
@@ -288,7 +218,6 @@ def main():
     LR = pd.DataFrame(length_rows)
     LR.to_csv(f"{OUT}/background_by_length.csv", index=False)
 
-    # how much does length move the arm?
     REP["length_effect"] = {}
     for tag in TAGS:
         e = {}
@@ -314,7 +243,6 @@ def main():
             f"{a} slope {e[a]['mean_slope_logit_per_residue']:+.4f}/res, q95 spans "
             f"{e[a]['q95_range_logits']:.3f} logits" for a in ("DQ2.5", "DQ8")))
 
-    # ----------------------- 2. does the library transfer? (the premise, re-measured)
     REP["library_vs_background"] = {}
     for tag in TAGS:
         E = pd.read_csv(f"{REF}/heldout_ensemble_{tag}.csv.gz")
@@ -349,7 +277,6 @@ def main():
             f"offset {d[a]['median_offset_logits']:+.3f}, t gap "
             f"{d[a]['threshold_gap_logits']:+.3f}" for a in ("DQ2.5", "DQ8")))
 
-    # ------------------------------------------------------ 3. THE SWEEP
     sweep_rows, boot_rows, both_rows = [], [], []
     rng = np.random.default_rng(BOOT_SEED)
     famarr = fam.loc[common].values
@@ -372,7 +299,6 @@ def main():
         tru = np.array([cell[p] for p in common], dtype=object)
         wlig = weights(PRO, lig)
         bg25, bg8 = PRO[f"ens_{tag}_DQ2.5"].values, PRO[f"ens_{tag}_DQ8"].values
-        # per-arm standardisation ON THE BACKGROUND (the brief's step 3)
         mu25, sd25 = wmean_sd(bg25, wlig)
         mu8, sd8 = wmean_sd(bg8, wlig)
         REP.setdefault("background_standardisation", {})[tag] = {
@@ -383,7 +309,6 @@ def main():
                     "and these background z units so the two arms are comparable."}
         T25 = {q: float(wquant(bg25, wlig, [q])[0]) for q in QGRID}
         T8 = {q: float(wquant(bg8, wlig, [q])[0]) for q in QGRID}
-        # per-length thresholds, same quantile levels
         T25L = {q: {L: float(np.quantile(PRO[PRO.len == L][f"ens_{tag}_DQ2.5"], q))
                     for L in range(MINLEN, MAXLEN + 1)} for q in QGRID}
         T8L = {q: {L: float(np.quantile(PRO[PRO.len == L][f"ens_{tag}_DQ8"], q))
@@ -408,7 +333,6 @@ def main():
                 row.update(m)
                 sweep_rows.append(row)
 
-        # ---- bootstrap the metrics over 9-mer families at FIXED thresholds
         for q25, q8 in itertools.product(QGRID, QGRID):
             t25v, t8v = T25[q25], T8[q8]
             called = four_class(s25, s8, t25v, t8v)
@@ -434,7 +358,6 @@ def main():
                                   "boot_mean": mn, "boot_sd": sd, "ci_lo": lo,
                                   "ci_hi": hi, "point": pm[nm]})
 
-        # ---------------------------------------------- 4. THE BOTH DIAGNOSIS
         bd = {"arm_correlation_overall_pearson": float(pearsonr(s25, s8)[0]),
               "arm_correlation_overall_spearman": float(spearmanr(s25, s8)[0]),
               "per_class": {}}
@@ -445,7 +368,6 @@ def main():
                 "mean_s25": float(s25[m].mean()), "sd_s25": float(s25[m].std()),
                 "mean_s8": float(s8[m].mean()), "sd_s8": float(s8[m].std()),
                 "pearson_within_class": float(pearsonr(s25[m], s8[m])[0])}
-        # (a) can either arm tell BOTH from the leaning class it must be told from?
         def auc_between(ca, cb, s, higher_is_ca=True):
             ma, mb = tru == ca, tru == cb
             y = np.r_[np.ones(ma.sum()), np.zeros(mb.sum())]
@@ -466,7 +388,6 @@ def main():
             yb, np.r_[(s25[mb_] + s8[mb_]) / 2, (s25[mn_] + s8[mn_]) / 2]))
         bd["separability"]["BOTH_vs_NEITHER_by_min"] = float(roc_auc_score(
             yb, np.r_[np.minimum(s25[mb_], s8[mb_]), np.minimum(s25[mn_], s8[mn_])]))
-        # (b) the conjunction arithmetic at every operating point
         for q25, q8 in itertools.product(QGRID, QGRID):
             t25v, t8v = T25[q25], T8[q8]
             m = tru == "BOTH"
@@ -482,7 +403,6 @@ def main():
                                   (pb / (p25 * p8)) if p25 * p8 > 0 else None,
                               "n_true_BOTH_called_BOTH": int(round(pb * m.sum())),
                               "n_true_BOTH": int(m.sum())})
-        # (c) the best BOTH recall ANY threshold pair can reach, and its precision
         fine = np.round(np.arange(0.50, 0.9991, 0.01), 4)
         f25 = wquant(bg25, wlig, fine)
         f8 = wquant(bg8, wlig, fine)
@@ -500,7 +420,6 @@ def main():
                     best_both = cand
         bd["best_balanced_accuracy_on_fine_grid"] = best
         bd["best_f1_BOTH_on_fine_grid"] = best_both
-        # (d) the alternative rule a BOTH call would actually need
         alt = {}
         mn_s = np.minimum(s25, s8)
         for q in (0.90, 0.95, 0.975, 0.99):
@@ -524,7 +443,6 @@ def main():
     pd.DataFrame(boot_rows).to_csv(f"{OUT}/operating_point_bootstrap.csv", index=False)
     pd.DataFrame(both_rows).to_csv(f"{OUT}/both_cell_conjunction.csv", index=False)
 
-    # -------------------------------------- 5. THRESHOLD stability, both methods
     REP["threshold_stability"] = {}
     PP = pd.read_csv(f"{REF}/bg_proteome.csv.gz")
     PP["peptide"] = PP.peptide.astype(str)
@@ -553,7 +471,6 @@ def main():
                 pk = r2.choice(uf, size=len(uf), replace=True)
                 ii = np.concatenate([fi[f] for f in pk])
                 lib_t.append(float(np.quantile(snb[ii], 0.95)))
-            # background quantile, resampled over SOURCE PROTEINS
             bgs = PRO[f"ens_{tag}_{allo}"].values
             r3 = np.random.default_rng(BOOT_SEED + 2)
             bg_t = []
@@ -590,7 +507,6 @@ def main():
                 f"{d[allo]['background_method']['ci_width_logits']:.4f})")
         REP["threshold_stability"][tag] = d
 
-    # -------------------------------------- 6. is there a usable operating point?
     ver = {}
     for tag in TAGS:
         S = SW[(SW.model == tag) & (SW.threshold_mode == "single")]
@@ -622,7 +538,6 @@ def main():
                          "both_cell_conjunction.csv", "background_by_length.csv")}
     with open(f"{OUT}/allotype_cutoffs_report.json", "w") as fh:
         json.dump(REP, fh, indent=1, sort_keys=True, default=str)
-    # verification: re-read and check the keys a reader will quote
     back = json.load(open(f"{OUT}/allotype_cutoffs_report.json"))
     need = ["truth_counts", "always_neither_accuracy", "heldout_families",
             "background_distributions", "length_effect", "library_vs_background",

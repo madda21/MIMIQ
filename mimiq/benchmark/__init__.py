@@ -1,1 +1,1 @@
-"""MIMIQ benchmark subpackage. See mimiq/__init__.py for the overview."""
+"""the benchmark subpackage: how NetMHCIIpan and MixMHC2pred were run, which is not needed to run the pipeline."""

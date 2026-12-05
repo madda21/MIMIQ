@@ -1,13 +1,5 @@
 #!/usr/bin/env python3
-"""Shared constants and helpers for the allotype stages.
-
-components() builds connected components over shared k-mers, which is what the
-split groups on. Passing also_group additionally merges by protein, without which
-proteins straddle the split.
-
-Accessions are normalised before grouping: UNIPROT:P15502 and P15502 must land in
-one component.
-"""
+"""provides the shared allotype constants and the k-mer connected-component grouping that the split groups on."""
 import hashlib
 import json
 import os
@@ -22,16 +14,13 @@ MODELS = f"{V8}/models"
 RESULTS = f"{V8}/results"
 SENT = f"{V8}/sentinels"
 
-# --- fixed biology / reference constants, each with its provenance -------------------
-# pseudosequences read from refdata/netmhciipan43/NetMHCIIpan_train/pseudosequence.2023.dat
-DQ25_ALLELE = "HLA-DQA10501-DQB10201"       # DQA1*05:01/DQB1*02:01
-DQ8_ALLELE = "HLA-DQA10301-DQB10302"        # DQA1*03:01/DQB1*03:02
-# 500 nM on the NetMHCIIpan 1-log50k(aff) scale: 1 - log(500)/log(50000)
+DQ25_ALLELE = "HLA-DQA10501-DQB10201"
+DQ8_ALLELE = "HLA-DQA10301-DQB10302"
 T500 = 0.4256251898
 AA20 = "ACDEFGHIKLMNPQRSTVWY"
 VALID = set(AA20)
-MINLEN, MAXLEN = 13, 25      # the unlabelled draw range, and the peptide cap
-CORE = 9                     # 9-mer binding core: the unit the split groups on
+MINLEN, MAXLEN = 13, 25
+CORE = 9
 EMB_MAXLEN, EMB_DIM = 25, 1280
 
 _t0 = time.time()
@@ -54,20 +43,9 @@ def md5str(s):
 
 
 def split_bucket(key, nbuckets=10):
-    """Deterministic, PYTHONHASHSEED-independent bucket for a group key."""
     return int(hashlib.md5(("v8salt\x00" + str(key)).encode()).hexdigest()[:8], 16) % nbuckets
 
 
-# --- peptide normalisation ------------------------------------------------------------
-# THE RULE, stated once and applied to every side of every comparison.
-#   1. delete bracketed mass annotations          \[[0-9]+(\.[0-9]+)?\]
-#   2. delete parenthesised annotations           \([^)]*\)
-#   3. delete every character that is not a letter
-#   4. uppercase
-#   5. a residue outside ACDEFGHIKLMNPQRSTVWY makes the peptide NON-CANONICAL; such
-#      peptides are DROPPED and COUNTED, never silently kept or silently lost.
-# Steps 1-4 are the SysteMHC survey's rule widened by its own
-# reference-side extension. No I/L collapse. No deduplication inside the normaliser.
 _BRACKET = re.compile(r"\[[0-9]+(?:\.[0-9]+)?\]")
 _PAREN = re.compile(r"\([^)]*\)")
 _NONALPHA = re.compile(r"[^A-Za-z]")
@@ -84,13 +62,10 @@ def is_canonical(pep):
     return bool(pep) and set(pep) <= VALID
 
 
-# --- fasta ---------------------------------------------------------------------------
 _ACC_IN_HEADER = re.compile(r"^(?:sp|tr)\|([A-Z0-9]+)\|")
 
 
 def read_fasta(path):
-    """Yield (accession, sequence). Accession is the UniProt accession when the header
-    is in `sp|ACC|NAME` form, otherwise the first whitespace-delimited token."""
     acc, buf = None, []
     with open(path) as fh:
         for line in fh:
@@ -108,17 +83,12 @@ def read_fasta(path):
 
 
 def norm_acc(a):
-    """Normalised UniProt accession: strip db prefixes, isoform and version suffixes.
-    Accessions must be normalised before grouping, or UNIPROT:P15502 and P15502
-    were different proteins."""
     a = re.sub(r"^(UNIPROT|UniProt|uniprot|sp|tr|SP|TR)[:|]", "", str(a).strip())
     a = a.split("|")[0]
     return re.sub(r"-\d+$", "", re.sub(r"\.\d+$", "", a)).upper()
 
 
-# --- stage sentinels -----------------------------------------------------------------
 def write_stage(stage, artefacts, extra=None):
-    """Write <stage>.done AFTER every artefact exists. Re-hashes from disk."""
     os.makedirs(SENT, exist_ok=True)
     rec = {"stage": stage,
            "slurm_job_id": os.environ.get("SLURM_JOB_ID", "NOT_IN_SLURM"),
@@ -139,7 +109,6 @@ def write_stage(stage, artefacts, extra=None):
 
 
 def require_stage(stage):
-    """Re-verify a previous stage's artefacts against its recorded md5s."""
     p = f"{SENT}/{stage}.done"
     if not os.path.exists(p):
         sys.exit(f"FATAL: upstream stage {stage} has no sentinel at {p}")
@@ -162,12 +131,6 @@ def require_stage(stage):
 
 
 def components(peptides, k=CORE, also_group=None):
-    """Connected components over shared k-mers. `also_group` optionally
-    supplies a second relation to union on (e.g. a protein accession per peptide), which
-    matters: k-mer components alone let PROTEINS straddle the split.
-
-    Returns {peptide: component_id}.
-    """
     peps = list(peptides)
     idx = {p: i for i, p in enumerate(peps)}
     parent = list(range(len(peps)))

@@ -1,17 +1,14 @@
 #!/usr/bin/env python3
-"""Deduplicate the window cut into unique peptides and split into GPU shards.
-
-Shards are equal-sized so every GPU task takes about the same time. Writes the
-shard files and a count manifest; the manifest is what the merge stage checks
-against, so a lost shard is caught.
-
-Usage:  mimiq shard TOP.csv {PRIOR.csv|NONE} OUTDIR NSHARDS
-"""
+"""deduplicates the window cut into unique peptides and splits them into equal-sized GPU shards with a count manifest."""
 import sys, os, time
 import pandas as pd
 
+USAGE = "Usage:  mimiq shard TOP.csv {PRIOR.csv|NONE} OUTDIR NSHARDS"
+
 
 def main():
+    if len(sys.argv) != 5:
+        sys.exit(USAGE)
     top, prior, outdir, n = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
     os.makedirs(outdir, exist_ok=True)
     t0 = time.time()

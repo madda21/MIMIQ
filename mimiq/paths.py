@@ -1,13 +1,6 @@
-"""Where MIMIQ's shipped data, weights and results live.
-
-Paths are resolved relative to the installed package, not baked in as absolute
-constants, so a clone works wherever it is unpacked. Every directory can be
-overridden by an environment variable, which is what the tests and the demos use
-to redirect output.
-"""
+"""provides the shipped reference, model and results paths, resolved relative to the installed package and each overridable by an environment variable."""
 import os
 
-#: The package directory, and the repository root above it.
 PKG_ROOT = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.environ.get("MIMIQ_ROOT") or os.path.dirname(PKG_ROOT)
 
@@ -25,14 +18,12 @@ RESULTS = _d("MIMIQ_RESULTS", "results")
 EXAMPLES = _d("MIMIQ_EXAMPLES", "examples")
 PROVENANCE = _d("MIMIQ_PROVENANCE", "provenance")
 
-#: Per-model weight directories.
 MODELS_PROCESSING = os.path.join(MODELS, "processing")
 MODELS_PRESENTATION = os.path.join(MODELS, "presentation")
 MODELS_ALLOTYPE = os.path.join(MODELS, "allotype")
 
 
 def need(path, what):
-    """Return `path`, or raise with a message naming what is missing and why."""
     if not os.path.exists(path):
         raise FileNotFoundError(f"{what} not found at {path}")
     return path
@@ -40,8 +31,6 @@ NOT_PORTABLE = 69
 
 
 def require_published_workspace(stage, path, what):
-    """Stop unless `path` is present, saying what the stage does and why it cannot run.
-    """
     import sys
 
     if path and os.path.exists(path):

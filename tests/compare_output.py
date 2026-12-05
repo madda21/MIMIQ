@@ -1,33 +1,5 @@
 #!/usr/bin/env python3
-r"""Compare a MIMIQ run against an expected-output file, numerically.
-
-Usage:
-    python tests/compare_output.py OBSERVED.csv EXPECTED.csv [options]
-
-    --spec SPEC.json   JSON holding key, atol, rtol and per-column columns
-    --key COLUMN       key column; repeat for a compound key
-                       (default: peptide)
-    --atol F           absolute tolerance everywhere (default 0.05)
-    --rtol F           relative tolerance everywhere (default 1e-3)
-    --quiet            suppress the per-column table
-
-Example:
-    python tests/compare_output.py out/full/allotype_scored.csv \
-        tests/golden/full_allotype_scored.csv --spec tests/golden/full.json
-
-Both files are CSVs with a header and must share the key column or columns.
-Rows are aligned on the key, so order never matters. A column in the expected
-file and absent from the observed one fails; an extra one is noted and ignored.
-
-Key columns must match exactly; a numeric column passes if either its maximum
-absolute or its maximum relative deviation is within tolerance. The maximum
-absolute deviation is printed for every numeric column, pass or fail. Exits 1
-on any failure, 0 otherwise.
-
-Expect non-zero deviations across hardware: Models 2 and 3 run float
-inference through ESM-2 and the reduction order depends on the backend. The
-tolerances in tests/golden/ were measured on that, not chosen.
-"""
+"""compares a run's output against an expected-output file column by column and exits 1 on any numeric disagreement."""
 import argparse
 import json
 import sys
@@ -35,7 +7,6 @@ import sys
 import numpy as np
 import pandas as pd
 
-# Defaults. See tests/golden/README for how these were measured.
 DEFAULT_ATOL = 0.05
 DEFAULT_RTOL = 1e-3
 
@@ -56,10 +27,8 @@ def _fmt(x):
 
 
 def compare(obs, exp, key, atol, rtol, per_col, verbose=True):
-    """Return (ok, findings). Prints a per-column table when verbose."""
     findings = []
 
-    # columns present
     missing = [c for c in exp.columns if c not in obs.columns]
     extra = [c for c in obs.columns if c not in exp.columns]
     if missing:
@@ -67,7 +36,6 @@ def compare(obs, exp, key, atol, rtol, per_col, verbose=True):
     if extra:
         findings.append(f"NOTE unexpected extra columns (ignored): {extra}")
 
-    # keys
     for k in key:
         if k not in obs.columns or k not in exp.columns:
             findings.append(f"key column {k!r} absent (observed={k in obs.columns}, "
@@ -92,7 +60,6 @@ def compare(obs, exp, key, atol, rtol, per_col, verbose=True):
             findings.append(f"    present but unexpected: {s.replace(chr(31), ' | ')}")
         return False, findings
 
-    # align on the key so row order never matters
     o = obs.assign(_k=ko).set_index("_k").loc[ke.tolist()]
     e = exp.assign(_k=ke).set_index("_k")
 
@@ -149,16 +116,22 @@ def compare(obs, exp, key, atol, rtol, per_col, verbose=True):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("observed")
-    ap.add_argument("expected")
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("observed",
+                    help="the run's output; a CSV with a header sharing the key column or "
+                         "columns")
+    ap.add_argument("expected",
+                    help="the expected-output file; a CSV with a header sharing the key column "
+                         "or columns")
     ap.add_argument("--key", action="append", default=None,
                     help="key column; repeat for a compound key (default: peptide)")
-    ap.add_argument("--atol", type=float, default=None)
-    ap.add_argument("--rtol", type=float, default=None)
+    ap.add_argument("--atol", type=float, default=None,
+                    help="absolute tolerance everywhere (default 0.05)")
+    ap.add_argument("--rtol", type=float, default=None,
+                    help="relative tolerance everywhere (default 1e-3)")
     ap.add_argument("--spec", default="", help="JSON file of per-column tolerances")
-    ap.add_argument("--quiet", action="store_true")
+    ap.add_argument("--quiet", action="store_true",
+                    help="suppress the per-column table")
     a = ap.parse_args(argv)
 
     spec = json.load(open(a.spec)) if a.spec else {}

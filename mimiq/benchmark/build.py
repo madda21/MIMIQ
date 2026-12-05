@@ -1,33 +1,5 @@
 #!/usr/bin/env python3
-"""Build the independent benchmark set: DQ-restricted positives plus
-length-matched decoys from their own source proteins. Needs network.
-
-Usage:
-    mimiq bench-build INDEPENDENT_CSV OUTDIR [options]
-
-    --n-per-protein N   decoys sampled per source protein (default 10)
-    --min-len N         shortest peptide kept (default 13)
-    --max-len N         longest peptide kept (default 25)
-    --flank N           residues masked either side of a ligand (default 2)
-    --seed N            RNG seed (default 42)
-
-Example:
-    mimiq bench-build iedb_dq_independent.csv bench_out/ --n-per-protein 10
-
-INDEPENDENT_CSV is the IEDB export and needs peptide, uniprot, pubmed_id and
-mhc_allele_name. Source sequences are fetched from the UniProt REST API and
-cached in OUTDIR/uniprot_seq_cache.json, so only the first run needs network.
-
-Writes into OUTDIR:
-    independent_benchmark.csv   peptide, uniprot, pubmed_id,
-        mhc_allele_name, label, length, naive_to_both
-    uniprot_seq_cache.json      the fetched sequences
-
-Decoys come from this repository's own masking procedure, so no external tool
-has trained on them. naive_to_both marks studies published after both external
-tools were released; a decoy inherits it when its protein contributed only
-such ligands. Peptides are deduplicated last, so a colliding decoy is dropped.
-"""
+"""builds the independent benchmark set of DQ-restricted positives plus length-matched decoys and writes independent_benchmark.csv."""
 
 import argparse
 import json
@@ -40,7 +12,6 @@ import urllib.request
 import pandas as pd
 
 UA = "Mozilla/5.0 (academic research)"
-# Studies post-dating the NetMHCIIpan-4.0 training window.
 RECENT_PMIDS = {40684438, 36605211, 35486722, 35494241}
 
 
@@ -89,14 +60,21 @@ def unmasked_segments(n, intervals, flank):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("independent_csv")
-    ap.add_argument("outdir")
-    ap.add_argument("--n-per-protein", type=int, default=10)
-    ap.add_argument("--min-len", type=int, default=13)
-    ap.add_argument("--max-len", type=int, default=25)
-    ap.add_argument("--flank", type=int, default=2)
-    ap.add_argument("--seed", type=int, default=42)
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("independent_csv",
+                    help="the IEDB export; needs peptide, uniprot, pubmed_id and mhc_allele_name ")
+    ap.add_argument("outdir",
+                    help="receives independent_benchmark.csv and uniprot_seq_cache.json")
+    ap.add_argument("--n-per-protein", type=int, default=10,
+                    help="decoys sampled per source protein (default 10)")
+    ap.add_argument("--min-len", type=int, default=13,
+                    help="shortest peptide kept (default 13)")
+    ap.add_argument("--max-len", type=int, default=25,
+                    help="longest peptide kept (default 25)")
+    ap.add_argument("--flank", type=int, default=2,
+                    help="residues masked either side of a ligand (default 2)")
+    ap.add_argument("--seed", type=int, default=42,
+                    help="RNG seed (default 42)")
     args = ap.parse_args()
 
     os.makedirs(args.outdir, exist_ok=True)
@@ -119,7 +97,6 @@ def main():
         time.sleep(0.12)
     json.dump(cache, open(cache_path, "w"))
 
-    # locate each ligand in its protein
     intervals, kept = {}, []
     for _, r in pos.iterrows():
         seq = cache.get(str(r["uniprot"]), "")
@@ -164,7 +141,6 @@ def main():
     df = pd.concat([pos_out, pd.DataFrame(negs)], ignore_index=True)
     df["length"] = df["peptide"].str.len()
     df["naive_to_both"] = df["pubmed_id"].isin(RECENT_PMIDS)
-    # a decoy is naive-to-both if its protein only contributed recent-study ligands
     recent_prot = set(pos_out[pos_out.pubmed_id.isin(RECENT_PMIDS)]["uniprot"])
     other_prot = set(pos_out[~pos_out.pubmed_id.isin(RECENT_PMIDS)]["uniprot"])
     only_recent = recent_prot - other_prot

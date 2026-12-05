@@ -1,33 +1,5 @@
 #!/usr/bin/env python3
-r"""Stage 6: find exact 9-mer core matches against the human proteome. CPU only.
-
-Usage:
-    mimiq human-match CANDIDATES_CSV HUMAN_FASTA OUTDIR [options]
-
-    --ligands CSV    observed DQ ligands, peptide,uniprot_id
-                     (default reference/observed_peptides.csv)
-    --workers N      worker processes, 0 for every core (default 0)
-    --chunk N        peptides per worker task (default 20000)
-    --null-reps N    composition-preserving null replicates (default 3)
-
-Example:
-    mimiq human-match out/dq_scored.csv demo_human.fasta out/match \
-        --workers 1 --null-reps 1
-
-CANDIDATES_CSV needs a peptide column. dq, pf, n_strains, rep and start are
-carried through when present; dq_mean_logit, prefilter_score and protein_id
-are accepted as aliases for the first three.
-
-Writes into OUTDIR:
-    proteome_mimicry_hits.csv     the carried-through columns plus
-        bact_core, human_uniprot, human_pos, core_offset, register, max_run,
-        core_entropy, core_max_run
-    proteome_mimicry_summary.csv  unit, observed, null_mean, null_sd,
-        enrichment, pct_chance, n_candidates, null_reps
-
-A 15-mer matching on three registers gives three rows, so counts are matches,
-not peptides. No low-complexity filter runs here.
-"""
+"""finds exact 9-mer core matches against the human proteome and writes proteome_mimicry_hits.csv and proteome_mimicry_summary.csv."""
 
 import argparse
 import collections
@@ -54,11 +26,6 @@ def shannon(s):
 
 
 def maxrun(s):
-    """Longest homopolymer run.
-
-    Deliberately a third copy rather than an import: the two other definitions
-    live in modules that import torch, and this stage is CPU-only. The three
-    must stay in step."""
     return max(len(m.group(0)) for m in re.finditer(r"(.)\1*", s))
 
 
@@ -99,16 +66,6 @@ def _init(idx):
 
 
 def work(job):
-    """Exhaustive register scan over a chunk of candidates.
-
-    Returns (rows, n_pep_hit, n_null_match, n_null_pep, n_peptides):
-      rows          one dict PER MATCH, not per peptide
-      n_pep_hit     peptides with at least one match      (peptide unit)
-      n_null_match  matches in the shuffled arm           (match unit)
-      n_null_pep    shuffled peptides with >= 1 match     (peptide unit)
-    Both units are returned at every stage so the caller never has to pick one.
-    No `break`: every matching register is recorded. No filter is applied here.
-    """
     peps, meta, seed = job
     rng = np.random.default_rng(seed)
     rows = []
@@ -140,18 +97,25 @@ def work(job):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("candidates_csv")
-    ap.add_argument("human_fasta")
-    ap.add_argument("outdir")
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("candidates_csv",
+                    help="needs a peptide column; dq, pf, n_strains, rep and start are carried "
+                         "through when present")
+    ap.add_argument("human_fasta",
+                    help="")
+    ap.add_argument("outdir",
+                    help="receives proteome_mimicry_hits.csv and proteome_mimicry_summary.csv")
     ap.add_argument("--ligands",
                     default=os.path.join(REFERENCE, "observed_peptides.csv"),
                     help="observed DQ ligands (peptide,uniprot_id), for the "
                          "restricted comparison. Only the peptide column is read "
                          "here; annotate.py reads uniprot_id from the same file.")
-    ap.add_argument("--workers", type=int, default=0)
-    ap.add_argument("--chunk", type=int, default=20000)
-    ap.add_argument("--null-reps", type=int, default=3)
+    ap.add_argument("--workers", type=int, default=0,
+                    help="worker processes, 0 for every core (default 0)")
+    ap.add_argument("--chunk", type=int, default=20000,
+                    help="peptides per worker task (default 20000)")
+    ap.add_argument("--null-reps", type=int, default=3,
+                    help="composition-preserving null replicates (default 3)")
     args = ap.parse_args()
     os.makedirs(args.outdir, exist_ok=True)
     nw = args.workers or int(os.environ.get("SLURM_CPUS_PER_TASK", mp.cpu_count()))
@@ -159,7 +123,6 @@ def main():
     print("building human proteome index...", file=sys.stderr)
     idx = build_index(args.human_fasta)
 
-    # observed-ligand cores, for the like-for-like comparison
     lig = pd.read_csv(args.ligands)
     ligc = set()
     for p in lig.peptide.astype(str).str.upper():
@@ -170,18 +133,6 @@ def main():
 
     C = pd.read_csv(args.candidates_csv)
 
-    # CANONICAL COLUMN NAMES, established here because two different producers
-    # feed this stage and they do not agree.
-    #
-    #   mimiq.screen.merge      (the full-catalogue path) writes dq / pf / rep
-    #   mimiq.presentation.score (per-shard, and what the demo uses) writes
-    #                           dq_mean_logit / prefilter_score / protein_id
-    #
-    # The published hits tables carry the merge spelling, so that is the one
-    # kept. Renaming here rather than in either producer means neither path
-    # has to change and a hits file is comparable whichever produced it.
-    # Nothing is dropped: an alias is applied only when the canonical name is
-    # absent, so a file that already uses the canonical spelling is untouched.
     ALIASES = {"dq_mean_logit": "dq", "prefilter_score": "pf",
                "protein_id": "rep"}
     renames = {src: dst for src, dst in ALIASES.items()
@@ -204,8 +155,8 @@ def main():
             yield (peps[i:i + args.chunk], recs[i:i + args.chunk], seed0 + i)
 
     allrows, t0 = [], time.time()
-    obs_pep = 0                      # peptides with >= 1 match   (peptide unit)
-    nm1 = np1 = 0                    # null rep 1, both units
+    obs_pep = 0
+    nm1 = np1 = 0
     with mp.Pool(nw, initializer=_init, initargs=(idx,)) as pool:
         done = 0
         for rows, nph, nnm, nnp, n in pool.imap_unordered(work, jobs(1), chunksize=1):
@@ -272,8 +223,6 @@ def main():
               file=sys.stderr)
         print(f"  (the observed-ligand search would have found only these)",
               file=sys.stderr)
-        # STRATIFICATION ONLY -- nothing is filtered here. Both low-complexity
-        # measures are columns of the hits file, for either threshold downstream.
         lo = H.entropy < 3.0
         print(f"\n  entropy < 3.0 bits (STRATIFICATION, nothing dropped): "
               f"{int(H.loc[lo, 'peptide'].nunique()):,} peptides / {int(lo.sum()):,} "
@@ -285,9 +234,6 @@ def main():
                   f"{int(hi.sum()):,} matches", file=sys.stderr)
         cols = [c for c in ("peptide", "dq", "pf", "n_strains", "bact_core",
                             "human_uniprot", "entropy") if c in H.columns]
-        # Fall back to whatever ranking column is present. A candidate file carrying
-        # only a prefilter score is legitimate input, and sorting on a fixed column
-        # name would fail at the very end of the run, after all the work.
         sortcol = next((c for c in ("dq", "pf", "score") if c in H.columns), None)
         if sortcol:
             print(f"\n  TOP HITS BY {sortcol.upper()}", file=sys.stderr)

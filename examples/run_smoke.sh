@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
-# MIMIQ SMOKE DEMO -- Model 1 only. CPU, scikit-learn.
-#
-# What it proves: the install works, the processing model unpickles under your
-# scikit-learn, and the tiling and feature code produce the scores the authors
-# got.
-#
-# Usage:  examples/run_smoke.sh [OUTDIR]
+# runs the Model 1 smoke demo on the bundled proteins and checks top_peptides.csv against the golden file.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(dirname "$HERE")"

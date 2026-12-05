@@ -1,34 +1,5 @@
 #!/usr/bin/env python3
-"""Paired within-peptide DQ2.5-vs-DQ8 discrimination for the public predictors.
-
-Produces: the cross-allotype comparison quoted in Results -- the paired
-    within-peptide DQ2.5-vs-DQ8 AUC of MixMHC2pred v2.1 and NetMHCIIpan 4.0,
-    4.1, 4.2 and 4.3, against this model's 0.772 on the same metric. Paired
-    within peptide, so peptide-level difficulty cancels and what is left is
-    whether the predictor separates the two allotypes at all.
-Inputs:  xallele_out/cross_allele_scores.csv   the held-out ligand set with the
-             MixMHC2pred and NetMHCIIpan-4.1 columns from the original run.
-             NOT SHIPPED -- see below.
-Outputs: netmhc43_out/
-             netmhc43_xallele_cache.json       one entry per (peptide, allele,
-                                               version); the run resumes from it
-             cross_allele_scores_43.csv        every version's per-peptide scores
-             cross_allele_comparison_43.csv    the paired AUC table
-Run:     mimiq bench-cross-allele
-Side effects: QUERIES THE IEDB API over the network, six passes over the ligand
-set (three versions x two allotypes). Writes a resumable cache, so an
-interrupted run does not re-query. Creates netmhc43_out/ under the working
-directory.
-
-A READER CANNOT RUN THIS FROM A CLONE. Its input is the scored ligand set from
-the original benchmark run, which is not in the repository, and the IEDB API
-serves whichever NetMHCIIpan build it currently hosts rather than a pinned one
--- `mimiq bench-api-version` reports which. The published table is therefore a
-record of one run against one API state, and this file documents how that run
-was made rather than offering to repeat it. Versions 4.0 and 4.2 are queried
-alongside 4.1 and 4.3 because the drop from 4.1 to 4.3 on this metric is large
-and surprising; the full series shows whether it is a trend or a one-off.
-"""
+"""measures the paired within-peptide DQ2.5-vs-DQ8 discrimination of the public predictors over the IEDB API and writes cross_allele_comparison_43.csv."""
 import json, os, sys, time, urllib.parse, urllib.request
 import numpy as np
 import pandas as pd
@@ -103,7 +74,7 @@ def scores(peps, allele, cache, cp, batch=40, method=None):
 
 def paired_auc(df, c25, c8):
     d = df.dropna(subset=[c25, c8]).copy()
-    d["pref25"] = d[c8] - d[c25]                    # lower rank = better
+    d["pref25"] = d[c8] - d[c25]
     y = (d["set"] == "dq25").astype(int).values
     auc = roc_auc_score(y, d.pref25.values)
     _, p = mannwhitneyu(d[d.set == "dq25"].pref25, d[d.set == "dq8"].pref25,
@@ -116,8 +87,8 @@ def main():
     if not os.path.exists(SRC):
         print(f"mimiq bench-cross-allele: {SRC} is absent.\n"
               f"It is the scored held-out ligand set from the original benchmark "
-              f"run and is not part of the repository; see this module's "
-              f"docstring. Nothing to do.", file=sys.stderr)
+              f"run and is not part of the repository. Nothing to do.",
+              file=sys.stderr)
         return 69
     Q = pd.read_csv(SRC)
     print(f"reusing {len(Q)} held-out ligands "
@@ -125,9 +96,6 @@ def main():
           file=sys.stderr)
     cp = os.path.join(OUT, "netmhc43_xallele_cache.json")
     cache = json.load(open(cp)) if os.path.exists(cp) else {}
-    # 4.0 and 4.2 are queried too: the drop from 4.1 to 4.3 on this metric is
-    # large and surprising, so the full version series shows whether it is a
-    # trend or a one-off.
     for ver in ("4.0", "4.2", "4.3"):
         for tag, al in ((f"net{ver.replace('.','')}_dq25", DQ25),
                         (f"net{ver.replace('.','')}_dq8", DQ8)):
@@ -153,7 +121,6 @@ def main():
     print("\n  ours (allele-conditioned model, same paired metric): 0.772")
     print("  a tool that only recognises good class II binders scores 0.50 here")
 
-    # 4.1 vs 4.3 agreement
     for a, b in (("net_dq25", "net43_dq25"), ("net_dq8", "net43_dq8")):
         r = np.corrcoef(Q[a].rank(), Q[b].rank())[0, 1]
         print(f"  rank corr {a} vs {b}: {r:+.3f}")

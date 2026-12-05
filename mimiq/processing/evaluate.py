@@ -1,28 +1,5 @@
 #!/usr/bin/env python3
-r"""Measure the processing model's recall in the screening scenario: score every
-window of held-out proteins and report what survives each cut depth.
-
-Usage:
-    mimiq eval-processing MODEL_PKL OUTDIR [options]
-
-    --n-proteins N   held-out DQ source proteins to tile (default 300)
-    --seed N         RNG seed for choosing them (default 42)
-
-Example:
-    mimiq eval-processing models/processing/prefilter_v3_model.pkl \
-        eval_out/ --n-proteins 300
-
-MODEL_PKL is a prefilter pickle holding clf, kmer_index, k_values and
-heldout_roc_auc. The DQ ligand set, the sequence caches and the training
-table all come from the data directory, not from arguments.
-
-Writes OUTDIR/recall_screening_scenario.csv: cut, recall, enrichment and
-windows_kept, one row per cut depth from top 0.5% to top 50%.
-
-Proteins that appear in the training table are excluded, as are proteins
-with no cached sequence or fewer than 60 residues, so the usable pool can be
-smaller than --n-proteins asks for; the run reports both numbers.
-"""
+"""measures the processing model's recall in the screening scenario and writes recall_screening_scenario.csv."""
 
 import argparse
 import json
@@ -47,8 +24,6 @@ def load_seqs():
     for p in [f"{BASE}/prefilter_out/seq_cache.json", f"{BASE}/sequence_cache.json"]:
         if os.path.exists(p):
             cache.update(json.load(open(p)))
-    # Optional extra sequence cache, named by the environment. The published
-    # runs used a local pickle here; any pickle of {accession: sequence} works.
     p2 = os.environ.get("MIMIQ_SEQ_CACHE", "")
     if p2 and os.path.exists(p2):
         try:
@@ -59,11 +34,17 @@ def load_seqs():
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("model_pkl")
-    ap.add_argument("outdir")
-    ap.add_argument("--n-proteins", type=int, default=300)
-    ap.add_argument("--seed", type=int, default=42)
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("model_pkl",
+                    help="a prefilter pickle holding clf, kmer_index, k_values and "
+                         "heldout_roc_auc")
+    ap.add_argument("outdir",
+                    help="receives recall_screening_scenario.csv: cut, recall, enrichment and "
+                         "windows_kept, one row per cut depth from top 0.5%% to top 50%%")
+    ap.add_argument("--n-proteins", type=int, default=300,
+                    help="held-out DQ source proteins to tile (default 300)")
+    ap.add_argument("--seed", type=int, default=42,
+                    help="RNG seed for choosing them (default 42)")
     args = ap.parse_args()
 
     M = pickle.load(open(args.model_pkl, "rb"))
@@ -80,7 +61,6 @@ def main():
     dq = dq[dq.peptide.str.len().between(MIN_LEN, MAX_LEN)]
     dq = dq[dq.peptide.map(lambda s: set(s) <= VALID)]
     dq["uniprot_id"] = dq.uniprot_id.astype(str)
-    # proteins the prefilter never saw, that we have sequence for
     cand = [p for p in dq.uniprot_id.unique()
             if p not in trained_prots and p in seqs and len(seqs[p]) >= 60]
     rng = np.random.default_rng(args.seed)
@@ -114,7 +94,6 @@ def main():
             print(f"  {i}/{len(prots)} proteins, {n_win:,} windows "
                   f"({time.time()-t0:.0f}s)", file=sys.stderr)
 
-    # Pooled across proteins: one global ranking, as a real screen would do
     S = np.concatenate(all_scores)
     Y = np.concatenate(is_ligand)
     print(f"\ntiled {n_win:,} windows from {len(all_scores)} proteins; "

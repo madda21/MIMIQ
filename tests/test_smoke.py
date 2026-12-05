@@ -1,9 +1,4 @@
-"""Tests that need neither ESM-2 nor a GPU.
-
-The full demo is deliberately NOT a test: it needs 2.43 GB of ESM-2 weights.
-tests/golden/full_allotype_scored.csv is compared by examples/run_full.sh,
-which a user runs once they have fetched them.
-"""
+"""the tests that need neither ESM-2 nor a GPU."""
 import os
 import subprocess
 import sys
@@ -15,7 +10,6 @@ sys.path.insert(0, ROOT)
 
 
 def test_package_imports_without_side_effects():
-    """Importing any module must not run a job or read sys.argv."""
     import importlib
     for mod in ("mimiq", "mimiq.cli", "mimiq.esm2", "mimiq.losses", "mimiq.paths",
                 "mimiq.processing.train", "mimiq.presentation.model",
@@ -25,7 +19,6 @@ def test_package_imports_without_side_effects():
 
 
 def test_every_cli_stage_resolves():
-    """Every advertised stage must exist and expose main()."""
     import importlib
     from mimiq import cli
     for name, (mod_name, _desc) in cli.STAGES.items():
@@ -43,7 +36,6 @@ def test_esm2_revision_is_pinned():
 
 
 def test_no_unpinned_esm_load_sites():
-    """No module may call from_pretrained outside mimiq/esm2.py."""
     import pathlib
     offenders = []
     for p in pathlib.Path(ROOT, "mimiq").rglob("*.py"):
@@ -65,12 +57,6 @@ def test_processing_model_loads_and_has_1397_features():
 
 
 def test_split_definitions_have_expected_membership():
-    """The three split files are the reproducibility anchor; guard their counts.
-
-    The split definitions are bulk data and ship in the external archive, not in
-    the repository, so this test skips unless that archive has been extracted.
-    Point MIMIQ_SPLITS at the extracted directory, or place it at data/splits.
-    """
     import pandas as pd
     from mimiq.paths import SPLITS as d
     if not os.path.isdir(d):
@@ -98,7 +84,6 @@ def test_split_definitions_have_expected_membership():
 
 
 def test_groove_reference_tables_are_consistent():
-    """groove_keys.txt indexes groove_esm2_mean.npy; the lengths must agree."""
     import numpy as np
     from mimiq.paths import REFERENCE as d
     keys = [l.strip() for l in open(os.path.join(d, "groove_keys.txt")) if l.strip()]
@@ -109,14 +94,11 @@ def test_groove_reference_tables_are_consistent():
 
 
 def test_allotype_checkpoints_agree_on_the_groove_index():
-    """All three seeds must resolve DQ2.5 and DQ8 to the same groove rows."""
     import torch
     from mimiq.allotype import score as S
     d = os.path.join(ROOT, "models", "allotype")
     seen = None
     for seed in S.SEEDS:
-        # weights_only=False: the repo's own shipped checkpoint, not untrusted
-        # input. torch 2.6 flipped this default to True.
         ck = torch.load(os.path.join(d, f"A_groove_s{seed}.pt"),
                         map_location="cpu", weights_only=False)
         assert ck["groove_enc"] == "esm2mean"

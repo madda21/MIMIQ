@@ -1,15 +1,5 @@
 #!/usr/bin/env python3
-"""Figure 3 - validation of the three models.
-
-Four panels, every number read from a file in data/. Nothing is typed in.
-
-  A  cleavage-site residue preferences      data/cleavage_motif.csv
-  B  per-study ROC-AUC, model vs comparator data/per_study_auc.csv
-  C  mean ROC-AUC over the same studies     data/per_study_auc.csv
-  D  paired AUC against two null floors     data/paired_floors_all553.json
-
-Run:  python fig3_validation.py             ->  Fig3.pdf, Fig3.tif
-"""
+"""draws Figure 3, the validation panels, from the three files in figures/data/, and writes Fig3.pdf and Fig3.tif."""
 import csv
 import json
 import os
@@ -25,7 +15,6 @@ OUT = os.path.join(HERE, "output")
 W = st.FULL
 H = 6.965
 
-# ---- panel A ----------------------------------------------------------------
 CLASSES = [("Aliphatic", list("AVLIM")), ("Aromatic", list("FWY")),
            ("Polar", list("STNQC")), ("Basic", list("KRH")),
            ("Acidic", list("DE")), ("Special", list("GP"))]
@@ -36,20 +25,11 @@ VLIM = 2.5
 
 
 def _soft(n=256):
-    """Panel A's diverging map: the project's own blue-red ramp.
-
-    Panel A encodes MAGNITUDE, not identity, so saturation carries the data:
-    the range is never clipped or compressed and the finding - proline
-    essentially absent at P1', strong aromatic and aliphatic depletion - stays
-    legible at a glance because those cells are genuinely dark. Blue-red, not
-    red-green, so it survives red-green colour blindness.
-    """
     return LinearSegmentedColormap.from_list(
         "diverging",
         [st.DIVERGING_LOW, st.DIVERGING_MID, st.DIVERGING_HIGH], N=n)
 
 
-# ---- panels B and C ---------------------------------------------------------
 MODEL_COL = "presentation_model"
 MODEL_LABEL = "MIMIQ presentation model"
 COMPARATORS = [("MixMHC2pred-2.0", "mixmhc2pred_5allele", "o"),
@@ -59,7 +39,6 @@ XLO_C = 0.50
 
 
 def tint(hex_colour, f=0.80):
-    """A pale fill of the same hue, for open markers."""
     h = hex_colour.lstrip("#")
     r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
     r, g, b = (int(v + (255 - v) * f) for v in (r, g, b))
@@ -116,7 +95,6 @@ def panel_A(fig, M):
         ax.set_title(title, fontsize=st.PT_BODY, pad=4)
         for s in ax.spines.values():
             s.set_linewidth(0.6)
-    # residue-class brackets, on the left heatmap only
     row = 0
     for name, grp in CLASSES:
         mid = row + (len(grp) - 1) / 2
@@ -140,8 +118,6 @@ def panel_B(fig, S):
     ax.plot([lo, hi], [lo, hi], ls=(0, (3.0, 2.0)), lw=0.8, color=st.FAINT,
             zorder=1)
     nmax = max(r["n"] for r in S)
-    # Largest first, so the small studies draw last and are never hidden under
-    # a big one in the dense 0.8-0.95 region. Same data, sizes and colours.
     S = sorted(S, key=lambda r: -r["n"])
     for label, col, marker in COMPARATORS:
         colour = st.COMPARATOR[label]
@@ -158,8 +134,6 @@ def panel_B(fig, S):
     ax.text(lo + 0.03, hi - 0.03, "above the line:\n"
             f"{MODEL_LABEL} wins", ha="left", va="top",
             fontsize=st.PT_SMALL, color=st.MUTED, linespacing=1.3)
-    # framed in white: the legend sits over the point cloud, and an unframed
-    # one lets markers show through the labels
     leg = ax.legend(fontsize=st.PT_SMALL, loc="lower right", frameon=True,
                     facecolor="white", edgecolor="none", framealpha=1.0,
                     handletextpad=0.3, borderpad=0.35, labelspacing=0.35,
@@ -203,7 +177,6 @@ def panel_C(fig, S):
     labels = [MODEL_LABEL] + [lab for lab, _, _ in COMPARATORS]
     values = [float(np.mean([r[MODEL_COL] for r in S]))] + \
              [float(np.mean([r[c] for r in S])) for _, c, _ in COMPARATORS]
-    # Identical values to panel B's markers: B and C share their palette.
     colours = [st.MIMIQ] + [st.COMPARATOR[lab] for lab, _, _ in COMPARATORS]
     _barh(ax, labels, values, colours, XLO_C, 0.82, "{:.3f}")
     ax.set_xticks([0.50, 0.60, 0.70, 0.80])

@@ -1,18 +1,5 @@
 #!/usr/bin/env python3
-"""Train the allotype model: two branches, one objective, non-negative PU.
-
-The peptide arm is Conv1d(1280->256, width 9) over frozen ESM-2 embeddings; the
-groove arm mean-pools the 34-residue pseudosequence through an MLP. Gradients
-flow through both arms and the shared head, never into ESM-2.
-
---fuse pre_pool (default) concatenates the groove per register and pools with
-logsumexp. --seeds trains one model per seed. Writes a checkpoint, a test-split
-scoring and a held-out scoring per seed.
-
-This reproduces our published run and is not portable: it reads the
-workspace the paper's runs were done in. The resulting weights are
-already deposited under models/allotype.
-"""
+"""trains the allotype model's two branches under one non-negative PU objective, writing a checkpoint, test scores and a report per seed."""
 import argparse
 import json
 import os
@@ -33,7 +20,7 @@ from ..losses import nnpu2
 
 from ..paths import require_published_workspace
 
-NREG = EMB_MAXLEN - CORE + 1          # 17 binding registers in a 25-mer
+NREG = EMB_MAXLEN - CORE + 1
 ALLOWED_SOURCES = {"observed", "generated", "other_allotype"}
 
 
@@ -53,13 +40,13 @@ class TwoBranch(nn.Module):
         self.head = nn.Sequential(*layers)
 
     def forward(self, x, regmask, g):
-        h = torch.relu(self.conv(x.transpose(1, 2))).transpose(1, 2)   # (B, NREG, nconv)
-        gg = self.groove(g)                                            # (B, gdim)
+        h = torch.relu(self.conv(x.transpose(1, 2))).transpose(1, 2)
+        gg = self.groove(g)
         if self.fuse == "pre_pool":
             s = self.head(torch.cat([h, gg.unsqueeze(1).expand(-1, h.shape[1], -1)],
-                                    -1)).squeeze(-1)                   # (B, NREG)
+                                    -1)).squeeze(-1)
             return torch.logsumexp(s.masked_fill(~regmask, -1e4), dim=1)
-        hp = h.masked_fill(~regmask.unsqueeze(-1), -1e4).max(1).values  # (B, nconv)
+        hp = h.masked_fill(~regmask.unsqueeze(-1), -1e4).max(1).values
         return self.head(torch.cat([hp, gg], -1)).squeeze(-1)
 
 
@@ -68,18 +55,30 @@ def main():
         "mimiq train-allotype", DATA,
         "trains the allotype model reported in the paper")
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model", required=True, choices=["A", "B"])
-    ap.add_argument("--defns", default="strict,groove")
-    ap.add_argument("--seeds", default="20261006,20261007,20261008")
-    ap.add_argument("--fuse", default="pre_pool", choices=["pre_pool", "post_pool"])
+    ap.add_argument("--model", required=True, choices=["A", "B"],
+                    help="")
+    ap.add_argument("--defns", default="strict,groove",
+                    help="")
+    ap.add_argument("--seeds", default="20261006,20261007,20261008",
+                    help="trains one model per seed")
+    ap.add_argument("--fuse", default="pre_pool", choices=["pre_pool", "post_pool"],
+                    help="pre_pool, the default, concatenates the groove per register and pools "
+                         "with logsumexp")
     ap.add_argument("--groove-enc", default="esm2mean",
-                    choices=["esm2mean", "esm2mask_mean", "esm2flat"])
-    ap.add_argument("--select", default="hard", choices=["hard", "pooled"])
-    ap.add_argument("--pi-gen", type=float, default=0.05)
-    ap.add_argument("--pi-oth", type=float, default=0.20)
-    ap.add_argument("--epochs", type=int, default=30)
-    ap.add_argument("--batch", type=int, default=512)
-    ap.add_argument("--lr", type=float, default=3e-4)
+                    choices=["esm2mean", "esm2mask_mean", "esm2flat"],
+                    help="")
+    ap.add_argument("--select", default="hard", choices=["hard", "pooled"],
+                    help="")
+    ap.add_argument("--pi-gen", type=float, default=0.05,
+                    help="")
+    ap.add_argument("--pi-oth", type=float, default=0.20,
+                    help="")
+    ap.add_argument("--epochs", type=int, default=30,
+                    help="")
+    ap.add_argument("--batch", type=int, default=512,
+                    help="")
+    ap.add_argument("--lr", type=float, default=3e-4,
+                    help="")
     a = ap.parse_args()
 
     require_stage("s1_assemble")
@@ -101,11 +100,6 @@ def main():
     gkeys_all = [l.strip() for l in open(f"{DATA}/groove_keys.txt") if l.strip()]
     assert len(gkeys_all) == len(GALL), (len(gkeys_all), GALL.shape)
     g_of = {k: i for i, k in enumerate(gkeys_all)}
-    # SCALAR normalisation over EVERY groove, not per-dimension and not per-model.
-    # Per-dimension z-scoring across only the two deployed grooves would map them to
-    # +1/-1 in every dimension and throw away exactly the chemistry ESM-2 is here to
-    # supply; one pair of scalars over every groove keeps groove arms comparable across
-    # assemblies.
     gmu, gsd = float(GALL.mean()), float(GALL.std() + 1e-8)
     log(f"groove encoding {a.groove_enc} {GALL.shape} | scalar norm mu {gmu:.4f} sd {gsd:.4f}")
 
@@ -134,7 +128,6 @@ def main():
         T["source"] = T.source.astype(str)
         T["peptide"] = T.peptide.astype(str)
 
-        # the no-verified-negatives guarantee, asserted
         bad_src = set(T.source.unique()) - ALLOWED_SOURCES
         if bad_src:
             sys.exit(f"FATAL: unexpected source values in {dpath}: {bad_src}")
@@ -167,9 +160,6 @@ def main():
         T["gidx"] = T.gidx.astype(int)
         assert T.groupby("peptide").split.nunique().max() == 1, "a peptide straddles the split"
 
-        # The two canonical grooves are resolved from the pseudosequence FILE, not from
-        # the dataset's representative-allele column, so the four-class scoring cannot be
-        # silently misaddressed if that naming ever changes.
         if P25 not in set(T.pseudo.astype(str)) or P8 not in set(T.pseudo.astype(str)):
             sys.exit(f"FATAL: dataset {dpath} does not contain both canonical grooves")
         g25, g8 = g_of[P25], g_of[P8]
@@ -184,7 +174,6 @@ def main():
 
         Gt = torch.from_numpy((GALL - gmu) / gsd).to(dev)
 
-        # peptide standardisation from TRAINING rows only
         rs = np.random.default_rng(12345)
         samp = np.sort(rs.choice(tr.row.values, min(20000, len(tr)), replace=False))
         S = np.asarray(E[samp], dtype=np.float32)
@@ -275,7 +264,6 @@ def main():
                         "pi_gen": a.pi_gen, "pi_oth": a.pi_oth, "seed": seed,
                         "best_val_auc": best, "best_epoch": bep}, ck)
 
-            # test split, with the groove-scrambled control
             st = score(te.row.values, te.gidx.values)
             rng = np.random.default_rng(20261006)
             sc_g = te.gidx.values[rng.permutation(len(te))]
@@ -304,7 +292,6 @@ def main():
                                       "vs GENERATED (easy)"),
                   "pooled": blk(np.ones(len(te), bool), "pooled")}
 
-            # held-out BA, scored under BOTH grooves -> the two ABSOLUTE scores
             hp = sorted(p for p in hold_peps if p in row_of)
             hrows = np.array([row_of[p] for p in hp])
             n_hold_missing = len(hold_peps) - len(hp)

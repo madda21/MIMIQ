@@ -1,24 +1,16 @@
-"""MIMIQ command line
-    mimiq --list                 show every stage and the module behind it
-    mimiq <stage> [args...]      run that stage
-    mimiq <stage> --help         that stage's own options
-"""
+"""the mimiq command line: dispatches each stage name to the module that implements it."""
 import importlib
 import sys
 
-#: stage name -> (module, one-line description)
 STAGES = {
-    # EndoSnip -- antigen processing
     "train-processing":   ("mimiq.processing.train", "train the processing model (Model 1)"),
     "build-processing-dataset": ("mimiq.processing.build_dataset", "assemble Model 1's training table"),
     "eval-processing":    ("mimiq.processing.evaluate", "screening-recall evaluation of Model 1"),
-    # PANQ -- HLA-DQ presentation
     "split":              ("mimiq.presentation.split", "write Model 2's train/val/test split"),
     "embed-residues":     ("mimiq.presentation.embed", "ESM-2 residue embeddings for Model 2"),
     "train-presentation": ("mimiq.presentation.train", "train the presentation model, all seeds"),
     "score-dq":           ("mimiq.presentation.score", "score peptides with Model 2 (mean logit)"),
     "pooling-ablation":   ("mimiq.presentation.model", "fit every pooling head; the ablation that chose cnn9"),
-    #GROOVEQ -- allotype-resolved
     "assemble-allotype":  ("mimiq.allotype.assemble", "assemble Model 3's dataset"),
     "embed-allotype":     ("mimiq.allotype.embed", "ESM-2 embeddings for Model 3"),
     "train-allotype":     ("mimiq.allotype.train", "train the allotype model, all seeds"),
@@ -26,7 +18,6 @@ STAGES = {
     "heldout-ensemble":   ("mimiq.allotype.heldout_ensemble", "mean-logit held-out ensemble over the three seeds"),
     "allotype-cutoffs":   ("mimiq.allotype.allotype_cutoffs", "the published per-arm cutoffs and the four-class call"),
     "paired-floors":      ("mimiq.allotype.paired_floors", "Figure 3D: paired AUC vs the composition and length floors"),
-    # The screen
     "tile":               ("mimiq.screen.tile_and_filter", "stage 1: tile and apply Model 1"),
     "cut":                ("mimiq.screen.cut", "stage 2: keep the top-scoring windows"),
     "shard":              ("mimiq.screen.shard", "stage 3: deduplicate and shard"),
@@ -39,7 +30,6 @@ STAGES = {
     "tolerance-thymic":   ("mimiq.screen.tolerance_thymic", "thymic tolerance partition"),
     "tolerance-tissue":   ("mimiq.screen.tolerance_tissue", "tissue-specificity classes"),
     "cut-depth":          ("mimiq.screen.cut_depth", "cut-depth and GPU-cost sweep"),
-    # Benchmark
     "bench-build":        ("mimiq.benchmark.build", "build the independent benchmark"),
     "bench-netmhciipan41": ("mimiq.benchmark.netmhciipan41", "score it with NetMHCIIpan-4.1"),
     "bench-netmhciipan43": ("mimiq.benchmark.netmhciipan43", "score it with NetMHCIIpan-4.3"),
@@ -62,6 +52,10 @@ def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__)
+        print("    mimiq --list                 show every stage and the module behind it")
+        print("    mimiq <stage> [args...]      run that stage")
+        print("    mimiq <stage> --help         that stage's own options")
+        print()
         print(f"Stages: {', '.join(STAGES)}")
         return 0
     if argv[0] in ("--list", "-l", "list"):

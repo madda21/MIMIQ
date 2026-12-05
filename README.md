@@ -139,8 +139,9 @@ All six run from a fresh clone with nothing but the ESM-2 download.
 
 `mimiq --list` shows all 34 stages and the module behind each. For the 22 stages that
 take arguments, `mimiq <stage> --help` is that module's own help. The other twelve take
-none: eight ignore `--help` and run, and four exit 69 because they need the authors'
-workspace, which is not in the repository -- `REPRODUCE.md` lists those.
+none: five exit 69 because they need the authors' workspace, which is not in the
+repository, four ignore `--help` and run, and three exit 1 at once -- `shard` and
+`cut-depth` print their usage, `merge` refuses the argument.
 
 ## Run it on your own data
 

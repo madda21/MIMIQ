@@ -1,11 +1,5 @@
 #!/usr/bin/env python3
-"""Compare PanQ against NetMHCIIpan 4.1/4.3 and MixMHC2pred, per study.
-
-Reads the scored benchmark tables, computes per-study ROC-AUC for each predictor
-and the paired sign and Wilcoxon tests across studies.
-
-Writes per_study_with_43.csv and summary_all_studies.csv.
-"""
+"""compares PanQ against NetMHCIIpan 4.1 and 4.3 and MixMHC2pred per study and writes per_study_with_43.csv and summary_all_studies.csv."""
 
 import glob
 import json
@@ -19,19 +13,16 @@ from scipy.stats import binomtest, wilcoxon
 
 OUT = "netmhc43_out"
 
-# the 5 allotypes for which MixMHC2pred ships PWMs (benchmark_mixmhc2pred.py)
 MATCHED5 = {
     "HLA-DQA1*01:02/DQB1*06:02",
     "HLA-DQA1*01:01/DQB1*05:01",
-    "HLA-DQA1*05:01/DQB1*02:01",   # DQ2.5
-    "HLA-DQA1*03:01/DQB1*03:02",   # DQ8
+    "HLA-DQA1*05:01/DQB1*02:01",
+    "HLA-DQA1*03:01/DQB1*03:02",
     "HLA-DQA1*01:02/DQB1*03:02",
 }
 
 
 def load_cache():
-    """Merge the sharded worker caches. Keys are 'allele|length|offset', so
-    shards split by allele merge without collision."""
     merged = {}
     for f in sorted(glob.glob(os.path.join(OUT, "cache43_w*.json"))
                     + glob.glob(os.path.join(OUT, "netmhciipan43_indep_cache.json"))):
@@ -40,7 +31,6 @@ def load_cache():
 
 
 def best_rank(cache, peptides, alleles):
-    """Best (minimum) EL percentile rank per peptide over the given allotypes."""
     best = {p: np.inf for p in peptides}
     for key, val in cache.items():
         if key.split("|")[0] not in alleles:
@@ -91,7 +81,6 @@ def summarise(S, models, ours, tag):
                 row["wilcoxon_p"] = np.nan
             delta = (S[ours] - S[name]).values
             row["mean_delta"] = round(delta.mean(), 4)
-            # bootstrap CI over studies -- studies are the sampling unit here
             rng = np.random.default_rng(0)
             bs = [rng.choice(delta, len(delta), replace=True).mean()
                   for _ in range(10000)]
@@ -116,7 +105,7 @@ def main():
 
     b8 = best_rank(cache, set(d.peptide), alleles43)
     b5 = best_rank(cache, set(d.peptide), MATCHED5 & alleles43)
-    d["net43_8"] = -d.peptide.map(b8)          # negate: lower rank = better
+    d["net43_8"] = -d.peptide.map(b8)
     d["net43_5"] = -d.peptide.map(b5)
     d = d.replace([np.inf, -np.inf], np.nan)
     for c in ("net43_8", "net43_5"):
@@ -142,7 +131,6 @@ def main():
     T100 = summarise(S100, MODELS, OURS, "studies with >=100 peptides")
     T100.to_csv(os.path.join(OUT, "summary_studies_ge100.csv"), index=False)
 
-    # 4.1 vs 4.3 directly, per study
     print("\n" + "=" * 100)
     print("DOES 4.3 BEAT 4.1 ON THIS SET?  (per-study, best-of-8)")
     print("=" * 100)
@@ -153,7 +141,6 @@ def main():
           f"4.3 {S['NetMHCIIpan-4.3 (8)'].mean():.4f} "
           f"(delta {S['NetMHCIIpan-4.3 (8)'].mean() - S['NetMHCIIpan-4.1 (8)'].mean():+.4f})")
 
-    # pooled, reference only
     print("\n" + "=" * 100)
     print("POOLED -- distorted by study heterogeneity (Simpson's paradox), "
           "reference only")
@@ -169,7 +156,6 @@ def main():
                           for n, c in MODELS)
         print(line)
 
-    # agreement
     print("\n" + "=" * 100)
     print("AGREEMENT")
     print("=" * 100)

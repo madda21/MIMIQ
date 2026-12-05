@@ -1,21 +1,5 @@
 #!/usr/bin/env python3
-"""Score the independent benchmark with MixMHC2pred and compare it per study.
-Needs a local MixMHC2pred installation.
-
-Usage:
-    mimiq bench-mixmhc2pred INDEP_DIR TOOLS_DIR OUTDIR [--length-stratum N]
-
-    --length-stratum N   peptide length for the pooled secondary table
-                         (default 15)
-
-Writes into OUTDIR:
-    peptides.txt             the input handed to the binary
-    mixmhc2pred_raw.tsv      the binary's unmodified output
-    three_way_scored.csv     scored.csv plus the MixMHC2pred column
-    per_study_three_way.csv  pubmed_id, n, base, and one ROC-AUC column
-                             per model
-
-"""
+"""scores the independent benchmark with a local MixMHC2pred install and writes per_study_three_way.csv."""
 
 import argparse
 import json
@@ -27,23 +11,20 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import roc_auc_score, average_precision_score
 
-# 5 allotypes with MixMHC2pred PWMs, and their NetMHCIIpan cache names
 MATCHED = {
     "DQA1_01_02__DQB1_06_02": "HLA-DQA1*01:02/DQB1*06:02",
     "DQA1_01_01__DQB1_05_01": "HLA-DQA1*01:01/DQB1*05:01",
-    "DQA1_05_01__DQB1_02_01": "HLA-DQA1*05:01/DQB1*02:01",   # DQ2.5
-    "DQA1_03_01__DQB1_03_02": "HLA-DQA1*03:01/DQB1*03:02",   # DQ8
+    "DQA1_05_01__DQB1_02_01": "HLA-DQA1*05:01/DQB1*02:01",
+    "DQA1_03_01__DQB1_03_02": "HLA-DQA1*03:01/DQB1*03:02",
     "DQA1_01_02__DQB1_03_02": "HLA-DQA1*01:02/DQB1*03:02",
 }
 
 
 def metrics(y, s):
-    """s = higher is better."""
     return roc_auc_score(y, s), average_precision_score(y, s)
 
 
 def netmhc_best(cache, peptides, alleles):
-    """Best (minimum) percentile rank per peptide over the given allotypes."""
     best = {p: np.inf for p in peptides}
     for key, val in cache.items():
         al = key.split("|")[0]
@@ -56,11 +37,16 @@ def netmhc_best(cache, peptides, alleles):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("indep_dir")
-    ap.add_argument("tools_dir")
-    ap.add_argument("outdir")
-    ap.add_argument("--length-stratum", type=int, default=15)
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("indep_dir",
+                    help="")
+    ap.add_argument("tools_dir",
+                    help="")
+    ap.add_argument("outdir",
+                    help="receives peptides.txt, mixmhc2pred_raw.tsv, three_way_scored.csv and "
+                         "per_study_three_way.csv")
+    ap.add_argument("--length-stratum", type=int, default=15,
+                    help="peptide length for the pooled secondary table (default 15)")
     args = ap.parse_args()
     os.makedirs(args.outdir, exist_ok=True)
 
@@ -85,12 +71,10 @@ def main():
             sys.exit("MixMHC2pred failed")
     M = pd.read_csv(out_file, sep="\t", comment="#")
     M = M.rename(columns={"Peptide": "peptide"})
-    # lower %Rank = better, so negate to make "higher is better"
     d = d.merge(M[["peptide", "%Rank_best"]], on="peptide", how="left")
     d["mix_score"] = -d["%Rank_best"]
     print(f"  MixMHC2pred scored {d['%Rank_best'].notna().sum():,}", file=sys.stderr)
 
-    # NetMHCIIpan, full 8 and matched 5
     cache = json.load(open(os.path.join(args.indep_dir, "netmhciipan_indep_cache.json")))
     all_alleles = {k.split("|")[0] for k in cache}
     b8 = netmhc_best(cache, set(d.peptide), all_alleles)

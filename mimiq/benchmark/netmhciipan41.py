@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""Score the independent benchmark with NetMHCIIpan-4.1 via the IEDB API.
-
-Keeps the best rank across the allotype panel and caches responses, so a re-run
-costs no queries.
-
-The method name is pinned to 4.1 rather than left unversioned, so the result says
-which version produced it.
-"""
+"""scores the independent benchmark with NetMHCIIpan-4.1 over the IEDB API, keeping the best rank across the allotype panel."""
 
 import argparse
 import json
@@ -27,8 +20,8 @@ ALLELES = [
     "HLA-DQA1*01:02/DQB1*06:02",
     "HLA-DQA1*03:03/DQB1*03:01",
     "HLA-DQA1*01:01/DQB1*05:01",
-    "HLA-DQA1*05:01/DQB1*02:01",   # DQ2.5
-    "HLA-DQA1*03:01/DQB1*03:02",   # DQ8
+    "HLA-DQA1*05:01/DQB1*02:01",
+    "HLA-DQA1*03:01/DQB1*03:02",
     "HLA-DQA1*01:02/DQB1*03:02",
 ]
 
@@ -78,10 +71,14 @@ def parse(text):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("benchmark_csv")
-    ap.add_argument("outdir")
-    ap.add_argument("--batch-size", type=int, default=50)
-    ap.add_argument("--sleep", type=float, default=1.0)
+    ap.add_argument("benchmark_csv",
+                    help="")
+    ap.add_argument("outdir",
+                    help="")
+    ap.add_argument("--batch-size", type=int, default=50,
+                    help="")
+    ap.add_argument("--sleep", type=float, default=1.0,
+                    help="")
     args = ap.parse_args()
 
     os.makedirs(args.outdir, exist_ok=True)

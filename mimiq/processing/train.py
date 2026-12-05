@@ -1,32 +1,5 @@
 #!/usr/bin/env python3
-"""Train the antigen-processing model (Model 1) and sweep four feature variants.
-CPU only.
-
-Usage:
-    mimiq train-processing V1_DIR OUTDIR [options]
-
-    --n-eval-proteins N   held-out proteins used for screening recall
-                          (default 150)
-    --seed N              RNG seed (default 42)
-
-Example:
-    mimiq train-processing prefilter_out/ prefilter_v3/ --n-eval-proteins 150
-
-V1_DIR must contain prefilter_dataset.csv as written by
-build-processing-dataset, with peptide, label, uniprot_id and split columns.
-The DQ ligand set is read from the data directory, not from V1_DIR.
-
-Writes OUTDIR/v3_sweep.csv: one row per variant with variant, n_feat, auc,
-top1%, top5%, top10%, top25% and secs.
-
-The four variants are a_mlp_long, b_gbm, c_rich_gbm and
-d_rich_gbm_hardneg; c_rich_gbm is the one that ships, at flank 6 with the
-rich featuriser. Variants are compared on screening recall in the top
-percentiles rather than on AUC.
-
-This stage writes the sweep table only. It does not write a model pickle, so
-it will not regenerate models/processing/prefilter_v3_model.pkl.
-"""
+"""trains the antigen-processing model and sweeps four feature variants, writing v3_sweep.csv."""
 
 import argparse
 import json
@@ -48,7 +21,6 @@ PAD, NCAT = 20, 21
 VALID = set(AAS)
 MIN_LEN, MAX_LEN = 13, 25
 
-# Kyte-Doolittle hydropathy, charge, volume (A^3), polarity -- scaled to ~[-1,1]
 KD = dict(zip(AAS, [1.8, 2.5, -3.5, -3.5, 2.8, -0.4, -3.2, 4.5, -3.9, 3.8,
                     1.9, -3.5, -1.6, -3.5, -4.5, -0.8, -0.7, 4.2, -0.9, -1.3]))
 CHG = dict(zip(AAS, [0, 0, -1, -1, 0, 0, .1, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0]))
@@ -61,8 +33,6 @@ def load_seqs():
     for p in [f"{BASE}/prefilter_out/seq_cache.json", f"{BASE}/sequence_cache.json"]:
         if os.path.exists(p):
             cache.update(json.load(open(p)))
-    # Optional extra sequence cache, named by the environment. The published
-    # runs used a local pickle here; any pickle of {accession: sequence} works.
     p2 = os.environ.get("MIMIQ_SEQ_CACHE", "")
     if p2 and os.path.exists(p2):
         try:
@@ -92,14 +62,12 @@ def codes(seq, start, end, flank):
 def n_features(flank, rich):
     n = 4 * flank * NCAT + 1 + 20
     if rich:
-        n += 2 * 400                     # P1-P1' joint, both termini
-        n += 4 * flank * 3               # 3 physicochemical scales per position
+        n += 2 * 400
+        n += 4 * flank * 3
     return n
 
 
 def featurize(spans_by_prot, seqs, flank, rich):
-    """spans_by_prot: list of (acc, [(start, end), ...]). Returns X, and the
-    flat order of spans."""
     total = sum(len(v) for _, v in spans_by_prot)
     X = np.zeros((total, n_features(flank, rich)), dtype=np.float32)
     r = 0
@@ -121,7 +89,6 @@ def featurize(spans_by_prot, seqs, flank, rich):
             X[r, b + 1: b + 21] /= max(1, len(pep))
             if rich:
                 b2 = b + 21
-                # P1-P1' joint at N-site (positions flank-1, flank) and C-site
                 p1, p1p = cd[flank - 1], cd[flank]
                 if p1 < 20 and p1p < 20:
                     X[r, b2 + p1 * 20 + p1p] = 1.0
@@ -140,7 +107,6 @@ def featurize(spans_by_prot, seqs, flank, rich):
 
 
 def dataset_matrix(df, seqs, flank, rich):
-    """Build X for the training dataframe (peptide located by search)."""
     by_prot, order = [], []
     grouped = df.groupby("uniprot_id", sort=False)
     for acc, g in grouped:
@@ -186,11 +152,18 @@ def screening_recall(predict_fn, seqs, prots, lig_by_prot, flank, rich, cuts):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("v1_dir")
-    ap.add_argument("outdir")
-    ap.add_argument("--n-eval-proteins", type=int, default=150)
-    ap.add_argument("--seed", type=int, default=42)
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("v1_dir",
+                    help="must contain prefilter_dataset.csv as written by "
+                         "build-processing-dataset, with peptide, label, uniprot_id and split "
+                         "columns")
+    ap.add_argument("outdir",
+                    help="receives v3_sweep.csv: one row per variant with variant, n_feat, auc, "
+                         "top1%%, top5%%, top10%%, top25%% and secs")
+    ap.add_argument("--n-eval-proteins", type=int, default=150,
+                    help="held-out proteins used for screening recall (default 150)")
+    ap.add_argument("--seed", type=int, default=42,
+                    help="RNG seed (default 42)")
     args = ap.parse_args()
     os.makedirs(args.outdir, exist_ok=True)
     CUTS = [1, 5, 10, 25]
@@ -200,7 +173,6 @@ def main():
     df["peptide"] = df.peptide.astype(str).str.upper()
     df["uniprot_id"] = df.uniprot_id.astype(str)
 
-    # evaluation proteins: DQ sources the prefilter never trained on
     trained = set(df.uniprot_id)
     dq = pd.read_csv(f"{BASE}/positives_unique.csv")
     dq["peptide"] = dq.peptide.astype(str).str.upper()
@@ -260,7 +232,7 @@ def main():
     print("\n(d) richer features + hard-negative mining", file=sys.stderr)
     s_tr = mc.predict_proba(Xc[trc])[:, 1]
     neg = yc[trc] == 0
-    thr = np.percentile(s_tr[neg], 80)          # hardest 20% of negatives
+    thr = np.percentile(s_tr[neg], 80)
     w = np.ones(trc.sum())
     w[neg & (s_tr >= thr)] = 4.0
     t0 = time.time()

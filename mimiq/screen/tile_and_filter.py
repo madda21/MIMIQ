@@ -1,33 +1,5 @@
 #!/usr/bin/env python3
-r"""Stage 1 of the screen: tile a proteome into 15-mers and score every window
-with the processing model (Model 1). CPU only.
-
-Usage:
-    mimiq tile FASTA MODEL_PKL OUTDIR [options]
-
-    --step N            tiling stride in residues (default 3)
-    --workers N         worker processes, 0 for every core (default 0)
-    --chunk-proteins N  proteins per worker task (default 200)
-    --global-top N      rows kept in top_peptides.csv (default 2000000)
-    --benchmark N       score only N proteins and report the rate
-
-Example:
-    mimiq tile demo_bacterial.faa \
-        models/processing/prefilter_v3_model.pkl out/stage1 \
-        --step 3 --workers 1
-
-Expects a protein FASTA. MODEL_PKL is a pickle holding the fitted classifier
-with the flank width and rich-feature flag it was trained with.
-
-Writes into OUTDIR:
-    scores.npy         float32, one score per window, in tiling order
-    protein_index.csv  protein_id,n_windows,offset
-    top_peptides.csv   score,protein_id,start,peptide
-
-Nothing is filtered here. scores.npy holds no sequences and is meaningless
-without protein_index.csv and the same FASTA and --step; stage 2 regenerates
-the tiling from them, so a different --step misaligns every score.
-"""
+"""tiles a proteome into 15-mers and scores every window with the processing model, writing scores.npy, protein_index.csv and top_peptides.csv."""
 
 import argparse
 import functools
@@ -49,23 +21,6 @@ _MODEL = None
 
 
 def _init(model_path, flank, rich):
-    """Load the model once per worker, and pin that worker to one BLAS/OpenMP thread.
-
-    THE THREAD LIMIT IS NOT A TUNING CHOICE, IT IS WHAT MAKES THIS STAGE
-    TERMINATE. The estimator is a HistGradientBoostingClassifier, whose
-    predict_proba opens an OpenMP parallel region per call. Scoring is batched
-    per protein, so each call sees a few hundred rows -- far too few to feed one
-    thread per core. Left unbounded, libgomp starts a thread for every visible
-    core (94 on the machine this was last run on) and they spend their time
-    spinning on the region barrier instead of working: the 12-protein demo, which
-    is 1,522 windows and about 0.03 s of actual arithmetic, did not finish in 15
-    minutes. Capped at one thread it finishes in under ten seconds.
-
-    Parallelism belongs to --workers, which forks processes over chunks of
-    proteins. One OpenMP thread per worker means --workers N uses N cores, which
-    is what it says it does. Tree-ensemble prediction sums in a fixed order, so
-    the thread count cannot change a score; the golden fixture confirms it.
-    """
     global _MODEL
     threadpool_limits(1)
     with open(model_path, "rb") as fh:
@@ -89,7 +44,6 @@ def read_fasta(path):
 
 
 def score_chunk(chunk, step=3, topk=200):
-    """chunk: list of (acc, seq). Returns (accs, counts, scores, local_top)."""
     m = _MODEL
     clf, flank, rich = m["clf"], m["_flank"], m["_rich"]
     accs, counts, all_scores, local_top = [], [], [], []
@@ -117,21 +71,29 @@ def score_chunk(chunk, step=3, topk=200):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("fasta")
-    ap.add_argument("model_pkl")
-    ap.add_argument("outdir")
-    ap.add_argument("--step", type=int, default=3)
-    ap.add_argument("--chunk-proteins", type=int, default=200)
-    ap.add_argument("--workers", type=int, default=0)
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("fasta",
+                    help="a protein FASTA")
+    ap.add_argument("model_pkl",
+                    help="a pickle holding the fitted classifier with the flank width and "
+                         "rich-feature flag it was trained with")
+    ap.add_argument("outdir",
+                    help="receives scores.npy, protein_index.csv and top_peptides.csv")
+    ap.add_argument("--step", type=int, default=3,
+                    help="tiling stride in residues (default 3)")
+    ap.add_argument("--chunk-proteins", type=int, default=200,
+                    help="proteins per worker task (default 200)")
+    ap.add_argument("--workers", type=int, default=0,
+                    help="worker processes, 0 for every core (default 0)")
     ap.add_argument("--benchmark", type=int, default=0,
                     help="score only this many proteins and report the rate")
-    ap.add_argument("--global-top", type=int, default=2000000)
+    ap.add_argument("--global-top", type=int, default=2000000,
+                    help="rows kept in top_peptides.csv (default 2000000)")
     args = ap.parse_args()
 
     os.makedirs(args.outdir, exist_ok=True)
     nw = args.workers or int(os.environ.get("SLURM_CPUS_PER_TASK", mp.cpu_count()))
-    threadpool_limits(1)        # see _init: the parent loads the model too
+    threadpool_limits(1)
     with open(args.model_pkl, "rb") as fh:
         meta = pickle.load(fh)
     flank, rich = meta.get("flank", 6), meta.get("rich", True)
@@ -158,12 +120,6 @@ def main():
     t0 = time.time()
     parts = []
 
-    # functools.partial, NOT a bare score_chunk: imap passes one argument, so a
-    # bare reference silently left score_chunk's step=3 default in force and
-    # --step was accepted, echoed above, and then ignored. Stage 2 re-tiles from
-    # the FASTA at the step the USER asked for, so any --step other than 3
-    # misaligned every score against its window with no error anywhere. The
-    # published runs all used the default, so no published number is affected.
     scorer = functools.partial(score_chunk, step=args.step)
     with mp.Pool(nw, initializer=_init, initargs=(args.model_pkl, flank, rich)) as pool:
         for accs, counts, sc, ltop in pool.imap(scorer, chunks(), chunksize=1):

@@ -1,20 +1,5 @@
 #!/usr/bin/env bash
-# MIMIQ FULL DEMO -- all three models, end to end, on 12 microbial proteins and
-# the 9 human proteins they mimic.
-#
-# REQUIRES ESM-2 650M (2.43 GB). Fetch and verify it once:
-#     scripts/download_esm2.sh
-#     export MIMIQ_ESM2_DIR=$PWD/esm2_t33_650M_UR50D_08e4846e
-#
-# Stages, which are the published pipeline's own stages at demo scale:
-#   1  Model 1   tile into 15-mers (step 3) and score processing
-#   2            keep the top-scoring windows at the published threshold
-#   3  Model 2   presentation score, 5-seed mean logit
-#   4            exact 9-mer core matches against the human proteins
-#   5  Model 2   score the human windows, apply the low-complexity filter
-#   6  Model 3   allotype-resolved score for DQ2.5 and DQ8
-#
-# Usage:  examples/run_full.sh [OUTDIR]
+# runs all three models end to end on the bundled demo proteins and checks four stages against their golden files.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(dirname "$HERE")"
@@ -36,7 +21,7 @@ echo
 
 cd "$ROOT"
 PY=python
-THR=0.9161748290061951          # the published 5% cut
+THR=0.9161748290061951
 
 echo "[1/6] Model 1: tile and score processing"
 $PY -m mimiq.screen.tile_and_filter \
@@ -73,12 +58,8 @@ echo
 echo "================================================================"
 echo "Checking every stage against its expected output"
 echo "================================================================"
-# All four comparisons run even if an earlier one fails, so a mismatch at one
-# stage does not hide the state of the others -- which stage first diverges is
-# the whole diagnostic. `set -e` would stop at the first, so the exit status is
-# collected by hand and re-raised at the end.
 FAILED=""
-check () {                      # check LABEL OBSERVED EXPECTED SPEC
+check () {
     echo
     echo "--- $1"
     if $PY "$ROOT/tests/compare_output.py" "$2" "$3" --spec "$4"; then

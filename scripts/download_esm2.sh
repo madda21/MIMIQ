@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
-# Fetch the exact ESM-2 650M revision MIMIQ's Models 2 and 3 were run with,
-# and verify every file against the sha256 pinned in the FILES array below, which
-# is also what mimiq/esm2.py re-checks on every load.
-
-# Usage:  scripts/download_esm2.sh [TARGET_DIR]
-# Default TARGET_DIR: ./esm2_t33_650M_UR50D_08e4846e
-#
-# Afterwards, point MIMIQ at it:
-#     export MIMIQ_ESM2_DIR=<TARGET_DIR>
+# fetches the pinned ESM-2 650M revision and verifies every file against its sha256.
 set -euo pipefail
 
 REPO_ID="facebook/esm2_t33_650M_UR50D"
@@ -15,7 +7,6 @@ REVISION="08e4846e537177426273712802403f7ba8261b6c"
 BASE="https://huggingface.co/${REPO_ID}/resolve/${REVISION}"
 TARGET="${1:-$(pwd)/esm2_t33_650M_UR50D_08e4846e}"
 
-# file  bytes  sha256
 FILES=(
   "model.safetensors        2609506392 a08adabb949fa67ad3c14b509d04fd60368b35007b0095e3358f81200c4f4db0"
   "config.json                     724 539095c22efc52a09d6147074ba4ca119f76a890df5901213b2b55f7d2f96b2b"
