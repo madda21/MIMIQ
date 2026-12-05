@@ -1,0 +1,11 @@
+{
+  "_comment": "Model 1 only: scikit-learn on CPU. Measured bit-exact across two different compute nodes, so the tolerance here guards against a wrong scikit-learn or a broken featurizer, not against float reassociation. atol 1e-6 still allows a different BLAS to reorder a sum.",
+  "key": ["peptide", "protein_id", "start"],
+  "atol": 1e-6,
+  "rtol": 1e-6,
+  "columns": {
+    "prefilter_score": {"atol": 1e-6},
+    "rank": {"atol": 0.0},
+    "start": {"atol": 0.0}
+  }
+}

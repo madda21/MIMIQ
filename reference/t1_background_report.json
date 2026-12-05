@@ -1,0 +1,233 @@
+{
+ "artefacts": {
+  "bg_all_peptides.txt": "13abce78a79624b41c60d926f43f336b",
+  "bg_proteome.csv.gz": "8ea0c07a5dbb9cdeff9a898675cd875e",
+  "bg_proteome_peptides.txt": "f781f29903c1b8e08a6c71efe55040a9",
+  "bg_tier.csv.gz": "7625858e72f6f769d9d2552f36a4b5d6"
+ },
+ "bg_proteome": {
+  "contamination": {
+   "fraction_ligand": 0.0003076923076923077,
+   "heldout_ba_peptides": 0,
+   "note": "NOT removed. An unselected background contains whatever the proteome contains; the rate is reported so the quantile can be read knowing it.",
+   "observed_dq_ligands": 40
+  },
+  "n": 130000,
+  "per_length": {
+   "13": {
+    "drawn": 10000,
+    "draws": 10007,
+    "rejected_duplicate": 7,
+    "rejected_noncanonical": 0,
+    "valid_start_positions": 11172976
+   },
+   "14": {
+    "drawn": 10000,
+    "draws": 10008,
+    "rejected_duplicate": 8,
+    "rejected_noncanonical": 0,
+    "valid_start_positions": 11152555
+   },
+   "15": {
+    "drawn": 10000,
+    "draws": 10006,
+    "rejected_duplicate": 6,
+    "rejected_noncanonical": 0,
+    "valid_start_positions": 11132134
+   },
+   "16": {
+    "drawn": 10000,
+    "draws": 10007,
+    "rejected_duplicate": 7,
+    "rejected_noncanonical": 0,
+    "valid_start_positions": 11111713
+   },
+   "17": {
+    "drawn": 10000,
+    "draws": 10003,
+    "rejected_duplicate": 3,
+    "rejected_noncanonical": 0,
+    "valid_start_positions": 11091296
+   },
+   "18": {
+    "drawn": 10000,
+    "draws": 10004,
+    "rejected_duplicate": 4,
+    "rejected_noncanonical": 0,
+    "valid_start_positions": 11070889
+   },
+   "19": {
+    "drawn": 10000,
+    "draws": 10008,
+    "rejected_duplicate": 6,
+    "rejected_noncanonical": 2,
+    "valid_start_positions": 11050486
+   },
+   "20": {
+    "drawn": 10000,
+    "draws": 10005,
+    "rejected_duplicate": 5,
+    "rejected_noncanonical": 0,
+    "valid_start_positions": 11030084
+   },
+   "21": {
+    "drawn": 10000,
+    "draws": 10011,
+    "rejected_duplicate": 11,
+    "rejected_noncanonical": 0,
+    "valid_start_positions": 11009682
+   },
+   "22": {
+    "drawn": 10000,
+    "draws": 10011,
+    "rejected_duplicate": 9,
+    "rejected_noncanonical": 2,
+    "valid_start_positions": 10989283
+   },
+   "23": {
+    "drawn": 10000,
+    "draws": 10005,
+    "rejected_duplicate": 5,
+    "rejected_noncanonical": 0,
+    "valid_start_positions": 10968885
+   },
+   "24": {
+    "drawn": 10000,
+    "draws": 10006,
+    "rejected_duplicate": 6,
+    "rejected_noncanonical": 0,
+    "valid_start_positions": 10948487
+   },
+   "25": {
+    "drawn": 10000,
+    "draws": 10006,
+    "rejected_duplicate": 4,
+    "rejected_noncanonical": 2,
+    "valid_start_positions": 10928089
+   }
+  }
+ },
+ "bg_tier": {
+  "columns": [
+   "peptide",
+   "dq",
+   "dq_ensemble_rank",
+   "pf",
+   "n_strains",
+   "rep",
+   "start",
+   "dq25",
+   "dq8",
+   "pref",
+   "lean"
+  ],
+  "file": "inputs_frozen/tier_dq20_allotyped.csv",
+  "length_census": {
+   "15": 9079232
+  },
+  "n_distinct": 50162,
+  "n_rows": 9079232,
+  "n_sampled": 50162,
+  "sample_length_census": {
+   "15": 50162
+  },
+  "systematic_k": 181
+ },
+ "fasta_md5": "77120a6163f1f4f0047350fbd34f49ef",
+ "length_distributions": {
+  "A_groove:generated_unlabelled": {
+   "13": 2890,
+   "14": 3688,
+   "15": 3710,
+   "16": 3013,
+   "17": 1853,
+   "18": 897,
+   "19": 520,
+   "20": 341,
+   "21": 207,
+   "22": 158,
+   "23": 128,
+   "24": 107,
+   "25": 83
+  },
+  "A_groove:observed_positives": {
+   "13": 1777,
+   "14": 2274,
+   "15": 2346,
+   "16": 1883,
+   "17": 1156,
+   "18": 553,
+   "19": 316,
+   "20": 197,
+   "21": 123,
+   "22": 98,
+   "23": 79,
+   "24": 69,
+   "25": 47
+  },
+  "A_strict:generated_unlabelled": {
+   "13": 2669,
+   "14": 3332,
+   "15": 3449,
+   "16": 2775,
+   "17": 1729,
+   "18": 778,
+   "19": 464,
+   "20": 297,
+   "21": 184,
+   "22": 168,
+   "23": 129,
+   "24": 101,
+   "25": 69
+  },
+  "A_strict:observed_positives": {
+   "13": 1654,
+   "14": 2099,
+   "15": 2150,
+   "16": 1729,
+   "17": 1056,
+   "18": 513,
+   "19": 292,
+   "20": 185,
+   "21": 118,
+   "22": 90,
+   "23": 73,
+   "24": 57,
+   "25": 41
+  },
+  "heldout_ba_all": {
+   "13": 288,
+   "14": 70,
+   "15": 2317,
+   "16": 361,
+   "17": 43,
+   "18": 36,
+   "19": 33,
+   "20": 229,
+   "21": 4
+  },
+  "heldout_ba_nonbinders": {
+   "13": 92,
+   "14": 52,
+   "15": 2087,
+   "16": 219,
+   "17": 39,
+   "18": 29,
+   "19": 25,
+   "20": 215,
+   "21": 4
+  }
+ },
+ "peptides_to_embed": {
+  "md5": "05d0a1501a851b48c2d51a0a993b608d",
+  "n": 180162
+ },
+ "per_length": 10000,
+ "proteome": {
+  "n_residues": 11418104,
+  "n_sequences": 20431
+ },
+ "seed": 20261009,
+ "slurm_job_id": "27789424",
+ "tier_n_target": 50000
+}

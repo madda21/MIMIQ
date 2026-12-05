@@ -1,0 +1,38 @@
+{
+ "_provenance": {
+  "from": "rescreen_2026-10/allotype_eval_v1/pX_floors.json",
+  "key": "ALL553",
+  "source_md5": "ae0f206306df89b418b91567646bf84d",
+  "label_note": "Row labels follow the manuscript: the Figure 3 caption at main.tex:674 reads 'for the allotype-resolved model', and 'allotype-resolved' carries the Methods heading, Table 1's caption and Figure 2 panel C. The source JSON's own key for this row is 'Model A groove d'.",
+  "note": "Paired within-peptide AUC on the DQ2.5-only vs DQ8-only leaning contrast. Intervals are cluster bootstrap over 9-mer-core families, resampled whole."
+ },
+ "n_peptides": 553,
+ "n_dq25_only": 402,
+ "n_dq8_only": 151,
+ "n_families": 293,
+ "kish_n_eff": 25.601423189619087,
+ "nboot": 2000,
+ "rows": [
+  {
+   "label": "Allotype-resolved model",
+   "auc": 0.7602220684656188,
+   "lo": 0.6835170444251442,
+   "hi": 0.813557280371484,
+   "kind": "model"
+  },
+  {
+   "label": "Composition-only floor",
+   "auc": 0.6267338802675365,
+   "lo": 0.5596845033252893,
+   "hi": 0.7018647205871745,
+   "kind": "floor"
+  },
+  {
+   "label": "Length-only floor",
+   "auc": 0.5322559388488023,
+   "lo": 0.4920039061080721,
+   "hi": 0.5674336609321559,
+   "kind": "floor"
+  }
+ ]
+}

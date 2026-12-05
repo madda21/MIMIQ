@@ -1,0 +1,34 @@
+# Conda environment for MIMIQ.
+#
+# The versions below are the ones the published CPU stages ran in. Only the
+# scikit-learn pin is required: models/processing/prefilter_v3_model.pkl is a
+# pickled estimator that needs a top-level `_loss` module, which resolves under
+# 1.6.1 and not under 1.9.0, where loading raises ModuleNotFoundError. The
+# pytorch pin is a recommendation -- every checkpoint load passes
+# weights_only=False explicitly, and the suite and full demo run green on
+# torch 2.15.0 as well.
+#
+# NOTE ON pytorch-cuda. The published Model 2/Model 3 inference ran torch
+# 2.5.1+cu121. The pytorch-cuda pin below reproduces that. On a CPU-only
+# machine, drop the pytorch-cuda line; the demos both run on CPU.
+
+name: mimiq
+channels:
+  - conda-forge
+  - pytorch
+  - nvidia
+dependencies:
+  - python=3.12.15
+  - scikit-learn=1.6.1
+  - numpy=2.5.4
+  - scipy=1.18.1
+  - pandas=3.0.6
+  - joblib=1.6.0
+  - threadpoolctl=3.7.0
+  - matplotlib
+  - pytorch=2.5.1
+  - pytorch-cuda=12.1
+  - pip
+  - pip:
+      - transformers==4.46.0
+      - safetensors>=0.4.5

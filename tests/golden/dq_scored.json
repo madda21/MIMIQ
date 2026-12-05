@@ -1,0 +1,12 @@
+{
+  "_comment": "Model 2 per-seed and mean logits. Worst measured CPU-vs-A100 deviation was 6.31e-03 on a seed logit; atol 0.05 is roughly eight times that and 0.25% of the presentability gate of 20.0, so it cannot flip a call.",
+  "key": ["peptide", "protein_id", "start"],
+  "atol": 0.05,
+  "rtol": 1e-3,
+  "columns": {
+    "prefilter_score":  {"atol": 1e-6},
+    "dq_rank":          {"atol": 0.0},
+    "dq_ensemble_rank": {"atol": 0.0},
+    "start":            {"atol": 0.0}
+  }
+}

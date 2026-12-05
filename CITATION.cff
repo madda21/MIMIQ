@@ -1,0 +1,35 @@
+# Citation metadata for MIMIQ.
+#
+# There is no software DOI yet: Zenodo mints it when the GitHub release is cut.
+# Until then `repository-code` is the identifier for the code. There is no
+# article DOI either, because the paper is not yet published. Both fields are
+# omitted rather than filled with a placeholder.
+#
+# The DOI below is the DATASET's, and it belongs in `identifiers`, not in the
+# top-level `doi`. Citation tooling resolves the top-level `doi` for "cite this
+# software", so a dataset DOI there would send anyone citing the code to the
+# data instead.
+cff-version: 1.2.0
+message: "If you use this software, please cite it using these metadata."
+title: MIMIQ
+abstract: >-
+  Modelled Immunopeptidome Mimicry In HLA-DQ. A pipeline of three models that
+  screens a source proteome against a host proteome and returns peptide pairs
+  that share sequence and are predicted to be presented on both sides.
+version: 1.0.0
+license: MIT
+repository-code: "https://github.com/madda21/MIMIQ"
+type: software
+authors:
+  - given-names: Manal
+    family-names: Adda
+  - given-names: Sumari
+    family-names: Kleynhans
+  - given-names: Aalt-Jan
+    family-names: van Dijk
+  - given-names: Anna
+    family-names: Heintz-Buschart
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.24835433
+    description: Dataset underlying the findings

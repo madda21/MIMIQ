@@ -1,0 +1,30 @@
+{
+  "_comment": "Models 2 and 3 run float inference through ESM-2, so CPU and GPU differ in low-order bits. Tolerances are set from a measured CPU-vs-A100 comparison; see tests/golden/README.md for the numbers and the reasoning. Every tolerance is far below the decision threshold it protects: 0.05 against a presentability gate of 20.0, and 0.01 against an allotype threshold of 0.4256.",
+  "key": ["peptide", "human_uniprot", "human_pos"],
+  "atol": 0.05,
+  "rtol": 1e-3,
+  "columns": {
+    "pf":           {"atol": 1e-6},
+    "start":        {"atol": 0.0},
+    "human_pos":    {"atol": 0.0},
+    "human_start":  {"atol": 0.0},
+    "core_offset":  {"atol": 0.0},
+    "register":     {"atol": 0.0},
+    "max_run":      {"atol": 0.0},
+    "core_max_run": {"atol": 0.0},
+    "len":          {"atol": 0.0},
+    "entropy":      {"atol": 1e-6},
+    "core_entropy": {"atol": 1e-6},
+    "dq":                       {"atol": 0.05},
+    "human_dq":                 {"atol": 0.05},
+    "A_groove_s20261006_DQ2.5": {"atol": 0.01},
+    "A_groove_s20261006_DQ8":   {"atol": 0.01},
+    "A_groove_s20261007_DQ2.5": {"atol": 0.01},
+    "A_groove_s20261007_DQ8":   {"atol": 0.01},
+    "A_groove_s20261008_DQ2.5": {"atol": 0.01},
+    "A_groove_s20261008_DQ8":   {"atol": 0.01},
+    "ens_A_groove_DQ2.5":       {"atol": 0.01},
+    "ens_A_groove_DQ8":         {"atol": 0.01},
+    "d_A_groove":               {"atol": 0.01}
+  }
+}

@@ -1,0 +1,76 @@
+# MIMIQ -- written fresh for this repository.
+#
+
+
+# --- Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.eggs/
+.venv/
+venv/
+.tox/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# --- ESM-2 weights: 2.43 GiB, fetched by scripts/download_esm2.sh, never committed
+esm2_t33_650M_UR50D*/
+*.safetensors
+
+# --- demo and test output: regenerated, never committed
+examples/out/
+tests/out/
+/out/
+figures/output/
+
+# --- the only fixed-name directory the shipped code creates under the working
+# directory: mimiq/benchmark/cross_allele.py:43 and compare_43.py:20 both set
+# OUT = "netmhc43_out", and probe_api_version.py:57 writes into it. Every other
+# stage takes its output directory as an argument.
+netmhc43_out/
+
+# --- run outputs, provenance tables and bulk data are not in the repository.
+# They are in the Zenodo deposit. These rules keep a stray `git add -A` from
+# re-adding them. A .gitkeep is admitted so the directories can exist as mount
+# points. Ignore the CONTENTS, not the directory: git does not descend into an
+# ignored directory, so a `!/results/.gitkeep` negation under `/results/` would
+# never fire.
+/results/*
+/provenance/*
+/data/*
+!/results/.gitkeep
+!/provenance/.gitkeep
+!/data/.gitkeep
+
+# --- bulk run artefacts. The screen's intermediates are 100+ GB and live in the
+# Zenodo deposit, not here.
+*.npy
+!reference/groove_esm2_mean.npy
+*.faa
+!examples/*.faa
+*.fastq
+*.bam
+scores.npy
+top5pct.csv
+shard_*.csv
+scores_[0-9][0-9].csv
+
+# --- editors and OS
+.DS_Store
+*.swp
+*~
+.vscode/
+.idea/
+
+# --- scheduler logs
+# Named individually, NOT as a blanket *.out / *.err. Some benchmark tools write
+# their results to a .out file, and a blanket rule would silently discard those
+# along with the logs.
+slurm-*.out
+slurm-*.err
+*_[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].out
+*_[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].err

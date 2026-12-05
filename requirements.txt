@@ -1,0 +1,24 @@
+# The exact versions the published runs used. Two notes on how binding each is.
+#
+# scikit-learn==1.6.1 IS REQUIRED. models/processing/prefilter_v3_model.pkl is a
+# pickled estimator and will not unpickle under a different minor version; under
+# 1.9.0 it raises ModuleNotFoundError: No module named '_loss'.
+#
+# torch==2.5.1 IS A RECOMMENDATION, not a requirement. Every site that loads a
+# shipped checkpoint passes weights_only=False explicitly, so the default change
+# in torch 2.6 does not affect this repository. The test suite and the full demo
+# were both run green on torch 2.5.1 and on torch 2.15.0.
+#
+# These pins need Python >= 3.12 (numpy 2.5.4 and scipy 1.18.1 both require it).
+# The looser ranges in pyproject.toml are what `pip install -e .` resolves, and
+# those go back further.
+scikit-learn==1.6.1
+numpy==2.5.4
+scipy==1.18.1
+pandas==3.0.6
+joblib==1.6.0
+threadpoolctl==3.7.0
+torch==2.5.1
+transformers==4.46.0
+safetensors>=0.4.5
+matplotlib>=3.8
